@@ -136,6 +136,25 @@ function notifyUser(msg, type = 'info') {
   console.log('[EMM Dépouillement]', msg);
 }
 
+function renderDocImportBlock(inputId, importedFileName) {
+  return `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px dashed #64748b;">
+      <label for="${escapeHtml(inputId)}" class="btn-secondary" style="cursor:pointer;margin:0;padding:6px 10px;font-size:0.78rem;display:inline-flex;align-items:center;gap:6px;">
+        📄 Importer un fichier (PDF / Word)
+      </label>
+      <input
+        id="${escapeHtml(inputId)}"
+        type="file"
+        accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        style="display:none;"
+      />
+      <span style="font-size:0.76rem;color:${importedFileName ? '#0a6e2c' : '#475569'};font-weight:700;">
+        ${importedFileName ? `✅ Fichier joint : ${escapeHtml(importedFileName)}` : 'Formats acceptés : PDF, DOC, DOCX'}
+      </span>
+    </div>
+  `;
+}
+
 function createEmptyEntiteEntry(typeEntite = TYPES_ENTITE_OFFRANDES[0], nomEntite = '') {
   const nominatifsParRubrique = {};
   RUBRIQUES_NOMINATIVES.forEach((rub) => {
@@ -287,10 +306,28 @@ export async function renderDepouillementView(container) {
   let selectedEntiteId = '';
   let activeRubriqueNom = RUBRIQUES_NOMINATIVES[0];
   let selectedForDeleteIds = new Set();
+  let importedDocName = '';
 
   const bridge = await getFirestoreBridge();
   const colSeances = bridge?.COLLECTIONS?.DEPOUILLEMENTS || 'depouillements';
   const colArchives = bridge?.COLLECTIONS?.ARCHIVES || 'archives';
+
+  function bindDocImportListeners(rootEl) {
+    rootEl.querySelectorAll('input[type="file"][accept*=".pdf"]').forEach((input) => {
+      input.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        importedDocName = file.name;
+        notifyUser(`Fichier sélectionné : ${file.name}`, 'success');
+        window.dispatchEvent(
+          new CustomEvent('emm:document-imported', {
+            detail: { file, fileName: file.name, module: 'depouillement' }
+          })
+        );
+        render();
+      });
+    });
+  }
 
   function getLocalSeances() {
     const deletedSet = getDeletedIdsSet();
@@ -475,8 +512,9 @@ export async function renderDepouillementView(container) {
 
       container.innerHTML = `
         <section class="module-page depouillement-page" style="background:#ffffff;color:#0f172a;padding:10px;border-radius:12px;">
-          <div class="page-header" style="color:#0f172a;">
-            <h2 style="color:#0f172a;">🧾 Dépouillement — ${escapeHtml(province)}</h2>
+          <div class="page-header" style="color:#0f172a;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h2 style="color:#0f172a;margin:0;">🧾 Dépouillement — ${escapeHtml(province)}</h2>
+            ${renderDocImportBlock('dep-header-doc-input', importedDocName)}
           </div>
 
           <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;padding:10px 14px;font-size:0.82rem;">
@@ -530,6 +568,8 @@ export async function renderDepouillementView(container) {
           <div id="dep-tab-host" style="color:#0f172a;"></div>
         </section>
       `;
+
+      bindDocImportListeners(container);
 
       container.querySelectorAll('[data-dtab]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -1415,7 +1455,13 @@ export async function renderDepouillementView(container) {
 
   async function renderRapportTab(host, province, activeSeance) {
     if (!activeSeance) {
-      host.innerHTML = `<div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;"><p style="color:#334155;">Aucune séance à afficher dans le rapport.</p></div>`;
+      host.innerHTML = `
+        <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;">
+          <p style="color:#334155;margin-bottom:10px;">Aucune séance à afficher dans le rapport.</p>
+          ${renderDocImportBlock('dep-rapport-empty-doc-input', importedDocName)}
+        </div>
+      `;
+      bindDocImportListeners(host);
       return;
     }
 
@@ -1512,7 +1558,11 @@ export async function renderDepouillementView(container) {
 
     host.innerHTML = `
       <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;">
-        <h3 style="margin:0 0 6px;color:#0f172a;">Rapport Complet — ${escapeHtml(activeSeance.mois || '')} ${escapeHtml(activeSeance.annee || '')}</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <h3 style="margin:0;color:#0f172a;">Rapport Complet — ${escapeHtml(activeSeance.mois || '')} ${escapeHtml(activeSeance.annee || '')}</h3>
+          ${renderDocImportBlock('dep-rapport-top-doc-input', importedDocName)}
+        </div>
+
         <div style="font-size:0.8rem;color:#334155;margin-bottom:12px;">
           Province : <strong>${escapeHtml(province)}</strong> •
           Phase : <strong>${escapeHtml(activeSeance.phase || '')}</strong> •
@@ -1550,13 +1600,17 @@ export async function renderDepouillementView(container) {
           Décaissement en dollars : <strong>${formatUsd(summary.totalDecaissementUsd)}</strong>
         </div>
 
-        <div style="padding:12px;border-radius:8px;background:#ecfdf5;border:1px solid #86efac;font-size:0.88rem;color:#0f172a;">
+        <div style="padding:12px;border-radius:8px;background:#ecfdf5;border:1px solid #86efac;font-size:0.88rem;color:#0f172a;margin-bottom:12px;">
           <strong>Solde à transférer à la banque (sans conversion) :</strong><br>
           Banque en francs : <strong style="color:#0a6e2c;">${formatFc(summary.soldeBanqueFc)}</strong><br>
           Banque en dollars : <strong style="color:#0a6e2c;">${formatUsd(summary.soldeBanqueUsd)}</strong>
         </div>
+
+        ${renderDocImportBlock('dep-rapport-bottom-doc-input', importedDocName)}
       </div>
     `;
+
+    bindDocImportListeners(host);
   }
 
   await render();
