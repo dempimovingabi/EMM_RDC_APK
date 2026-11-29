@@ -13,7 +13,7 @@ function hideSplashScreen() {
   setTimeout(() => {
     splash.classList.add('hidden');
     splash.style.display = 'none';
-  }, 250);
+  }, 200);
 }
 
 function registerServiceWorker() {
@@ -25,14 +25,15 @@ function registerServiceWorker() {
   });
 }
 
-export async function initApp(splashDurationMs = 1500) {
+export async function initApp(splashDurationMs = 2500) {
   registerServiceWorker();
 
+  const transitionMs = Math.max(2500, Number(splashDurationMs) || 2500);
   // Sécurité absolue : quoi qu'il arrive, on retire le splash screen au bout de 3,5 s max
   const hardTimeout = setTimeout(hideSplashScreen, 3500);
 
   try {
-    await new Promise((resolve) => setTimeout(resolve, splashDurationMs));
+    await new Promise((resolve) => setTimeout(resolve, transitionMs));
     const { isAuthenticated } = store.getState();
     const targetRoute = isAuthenticated ? DEFAULT_AUTHENTICATED_ROUTE : DEFAULT_GUEST_ROUTE;
     await router.navigate(targetRoute);
