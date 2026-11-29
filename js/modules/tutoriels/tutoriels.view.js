@@ -73,14 +73,14 @@ const TUTORIAL_STEPS = [
     ]
   },
   {
-    id: 'finance',
+    id: 'suivi-versement',
     badge: 'Étape 3 / 6',
     icon: '💰',
-    title: 'Module Finance (Candidats & Versements)',
+    title: 'Suivi de versement (Candidats & Versements)',
     summary:
       'Suivez les candidats aux cérémonies et enregistrez les versements en Dollars (USD) ou Francs Congolais (FC).',
     targetRoute: 'finance',
-    targetLabel: 'Ouvrir Finance',
+    targetLabel: 'Ouvrir Suivi de versement',
     visualDiagram: `
       <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:12px;font-size:0.8rem;">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center;">
@@ -106,7 +106,7 @@ const TUTORIAL_STEPS = [
     icon: '🧾',
     title: 'Dépouillement des Offrandes',
     summary:
-      'Créez une séance de dépouillement par phase et saisissez les offrandes et les 7 rubriques nominatives.',
+      'Créez une séance de dépouillement par phase et saisissez les offrandes et les rubriques nominatives.',
     targetRoute: 'depouillement',
     targetLabel: 'Ouvrir Dépouillement',
     visualDiagram: `
@@ -117,7 +117,7 @@ const TUTORIAL_STEPS = [
           </div>
           <span style="font-weight:800;color:#0a6e2c;">→</span>
           <div style="flex:1;background:#ffffff;border:1px solid #cbd5e1;padding:8px;border-radius:8px;">
-            <strong style="color:#0a6e2c;">2. Saisie Entité</strong><br><span style="font-size:0.72rem;">Enveloppes & 7 rubriques</span>
+            <strong style="color:#0a6e2c;">2. Saisie Entité</strong><br><span style="font-size:0.72rem;">Enveloppes & Rubriques</span>
           </div>
           <span style="font-weight:800;color:#0a6e2c;">→</span>
           <div style="flex:1;background:#dcfce7;border:1px solid #86efac;padding:8px;border-radius:8px;">
@@ -187,6 +187,7 @@ const TUTORIAL_STEPS = [
 
 export async function renderTutorielsView(container) {
   let selectedStepIndex = 0;
+  let importedPdfName = '';
 
   const render = () => {
     const activeStep = TUTORIAL_STEPS[selectedStepIndex] || TUTORIAL_STEPS[0];
@@ -248,10 +249,19 @@ export async function renderTutorielsView(container) {
               ${activeStep.checklist.map((item) => `<li>${escapeHTML(item)}</li>`).join('')}
             </ul>
 
-            <div style="margin-top:14px;">
+            <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <button type="button" class="btn-secondary" data-tut-go="${escapeHTML(activeStep.targetRoute)}">
                 🚀 ${escapeHTML(activeStep.targetLabel)}
               </button>
+              <label class="btn-secondary" style="cursor:pointer;margin:0;">
+                📄 Import fichier PDF
+                <input id="input-import-pdf" type="file" accept="application/pdf,.pdf" style="display:none;" />
+              </label>
+              ${
+                importedPdfName
+                  ? `<span style="font-size:0.78rem;color:var(--green-main);font-weight:700;">✅ ${escapeHTML(importedPdfName)}</span>`
+                  : ''
+              }
             </div>
 
             <div style="display:flex;justify-content:space-between;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border-color);">
@@ -267,7 +277,7 @@ export async function renderTutorielsView(container) {
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn-secondary" data-tut-go="dashboard">🏠 Tableau de Bord</button>
             <button type="button" class="btn-secondary" data-tut-go="frequences">📊 Fréquences</button>
-            <button type="button" class="btn-secondary" data-tut-go="finance">💰 Finance</button>
+            <button type="button" class="btn-secondary" data-tut-go="finance">💰 Suivi de versement</button>
             <button type="button" class="btn-secondary" data-tut-go="depouillement">🧾 Dépouillement</button>
             <button type="button" class="btn-secondary" data-tut-go="patrimoine">🏛️ Patrimoine</button>
             <button type="button" class="btn-secondary" data-tut-go="archives">🗂️ Archives</button>
@@ -276,6 +286,13 @@ export async function renderTutorielsView(container) {
         </div>
       </section>
     `;
+
+    container.querySelector('#input-import-pdf')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      importedPdfName = file.name;
+      render();
+    });
 
     container.querySelectorAll('[data-tstep-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
