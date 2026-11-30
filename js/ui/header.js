@@ -19,10 +19,13 @@ function getDrawerRoutes(user) {
   const role = String(user?.role || '').toLowerCase();
   const list = [
     { id: 'dashboard', label: '📊 Tableau de bord' },
+    { id: 'frequences', label: '📈 Fréquences' },
+    { id: 'finance', label: '💰 Suivi de versement' },
     { id: 'depouillement', label: '🧾 Dépouillement' },
-    { id: 'administration', label: '🏛️ Administration' },
-    { id: 'tutoriels', label: '📚 Tutoriels & Guides' },
-    { id: 'archives', label: '🗂️ Archives' }
+    { id: 'patrimoine', label: '🏛️ Patrimoine' },
+    { id: 'archives', label: '🗂️ Archives' },
+    { id: 'administration', label: '🛡️ Administration' },
+    { id: 'tutoriels', label: '📚 Tutoriels & Guides' }
   ];
   if (role === 'admin' || role === 'super_admin' || role === 'administrateur') {
     list.push({ id: 'parametres', label: '⚙️ Paramètres' });
@@ -30,7 +33,8 @@ function getDrawerRoutes(user) {
   return list.filter((item) => Boolean(ROUTES[item.id]));
 }
 
-export function renderHeader(headerEl) {
+export function initHeader(logoutUserFn = null) {
+  const headerEl = document.getElementById('app-header');
   if (!headerEl) return;
 
   let drawerOpen = false;
@@ -41,12 +45,14 @@ export function renderHeader(headerEl) {
 
     if (!isAuthenticated || !user) {
       headerEl.classList.add('hidden');
+      headerEl.style.display = 'none';
       headerEl.innerHTML = '';
       drawerOpen = false;
       return;
     }
 
     headerEl.classList.remove('hidden');
+    headerEl.style.display = 'block';
 
     const routeTitle = ROUTES[currentRoute]?.title || 'EMM RD CONGO';
     const provinceOptions = PROVINCES_RDC.map(
@@ -77,7 +83,7 @@ export function renderHeader(headerEl) {
       .join('');
 
     headerEl.innerHTML = `
-      <div class="header-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#0a6e2c;color:#ffffff;">
+      <div class="header-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px;color:#ffffff;">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           <button
             type="button"
@@ -232,17 +238,17 @@ export function renderHeader(headerEl) {
     headerEl.querySelector('#emm-drawer-logout')?.addEventListener('click', async () => {
       drawerOpen = false;
       paint();
-      store.setState({ user: null, isAuthenticated: false });
-      try {
-        const authMod = await import('../modules/auth/auth.controller.js').catch(() => null);
-        if (typeof authMod?.logout === 'function') {
-          await authMod.logout();
-        }
-      } catch (_) {}
-      router.navigate('login');
+      if (typeof logoutUserFn === 'function') {
+        await logoutUserFn();
+      } else {
+        store.setState({ user: null, isAuthenticated: false });
+        router.navigate('login');
+      }
     });
   };
 
   paint();
   store.subscribe(paint);
 }
+
+export const renderHeader = initHeader;
