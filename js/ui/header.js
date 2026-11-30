@@ -5,7 +5,14 @@ import { store } from '../core/store.js';
 import { router } from '../core/router.js';
 import { PROVINCES_RDC } from '../config/constants.js';
 import { ROUTES } from '../config/routes.js';
-import { printAllAppReportsPdf, downloadAllAppReportsWord } from '../utils/report-export.js';
+import {
+  PRINTABLE_MODULES_LIST,
+  renderPrintStyleControls,
+  printModuleReportPdf,
+  downloadModuleReportWord,
+  printAllAppReportsPdf,
+  downloadAllAppReportsWord
+} from '../utils/report-export.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -39,6 +46,9 @@ export function initHeader(logoutUserFn = null) {
   if (!headerEl) return;
 
   let drawerOpen = false;
+  let selectedReportModule = 'depouillement';
+  let drawerPrintSize = 12;
+  let drawerPrintFont = '12';
 
   const paint = () => {
     const state = store.getState() || {};
@@ -84,11 +94,11 @@ export function initHeader(logoutUserFn = null) {
           type="button"
           class="emm-drawer-link ${currentRoute === item.id ? 'active' : ''}"
           data-route="${escapeHtml(item.id)}"
-          style="display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;margin-bottom:6px;border-radius:8px;border:1px solid #e2e8f0;background:${
+          style="display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:9px 12px;margin-bottom:5px;border-radius:8px;border:1px solid #e2e8f0;background:${
             currentRoute === item.id ? '#ecfdf5' : '#ffffff'
           };color:${currentRoute === item.id ? '#0a6e2c' : '#0f172a'};font-weight:${
             currentRoute === item.id ? '700' : '600'
-          };font-size:0.86rem;cursor:pointer;"
+          };font-size:0.84rem;cursor:pointer;"
         >
           <span>${escapeHtml(item.label)}</span>
           <span>›</span>
@@ -96,6 +106,13 @@ export function initHeader(logoutUserFn = null) {
       `
       )
       .join('');
+
+    const moduleSelectOptions = PRINTABLE_MODULES_LIST.map(
+      (m) =>
+        `<option value="${escapeHtml(m.id)}" ${
+          m.id === selectedReportModule ? 'selected' : ''
+        }>${escapeHtml(m.label)}</option>`
+    ).join('');
 
     headerEl.innerHTML = `
       <div class="header-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 2px;color:#ffffff;">
@@ -140,7 +157,7 @@ export function initHeader(logoutUserFn = null) {
           >
             <aside
               id="emm-drawer-panel"
-              style="width:285px;max-width:85vw;height:100%;background:#ffffff;color:#0f172a;padding:16px 14px;overflow-y:auto;box-shadow:4px 0 20px rgba(0,0,0,0.25);display:flex;flex-direction:column;justify-content:space-between;"
+              style="width:295px;max-width:88vw;height:100%;background:#ffffff;color:#0f172a;padding:16px 14px;overflow-y:auto;box-shadow:4px 0 20px rgba(0,0,0,0.25);display:flex;flex-direction:column;justify-content:space-between;"
             >
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #e2e8f0;">
@@ -163,25 +180,63 @@ export function initHeader(logoutUserFn = null) {
                 </div>
 
                 <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;">
-                  <div style="font-size:0.78rem;font-weight:800;color:#0f172a;margin-bottom:8px;">
-                    📄 Rapports Globaux & Détaillés
+                  <div style="font-size:0.8rem;font-weight:800;color:#0a6e2c;margin-bottom:6px;">
+                    🖨️ Raccourci Impression par Module
                   </div>
+                  <label for="drawer-report-module-select" style="display:block;font-size:0.74rem;font-weight:700;color:#334155;margin-bottom:4px;">
+                    Choisir le module à imprimer :
+                  </label>
+                  <select
+                    id="drawer-report-module-select"
+                    style="width:100%;padding:7px 8px;border-radius:8px;border:1px solid #94a3b8;background:#ffffff;color:#0f172a;font-size:0.8rem;font-weight:700;margin-bottom:8px;"
+                  >
+                    ${moduleSelectOptions}
+                  </select>
+
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+                    ${renderPrintStyleControls({
+                      sizeId: 'drawer-print-size',
+                      fontId: 'drawer-print-font',
+                      defaultSize: drawerPrintSize,
+                      defaultFont: drawerPrintFont
+                    })}
+                  </div>
+
                   <button
                     type="button"
-                    id="drawer-print-all-pdf"
+                    id="drawer-print-module-pdf"
                     class="btn-primary"
                     style="width:100%;padding:8px 10px;font-size:0.8rem;margin-bottom:6px;cursor:pointer;"
                   >
-                    🖨️ Imprimer PDF (Tous les rapports)
+                    🖨️ Imprimer PDF du module choisi
                   </button>
                   <button
                     type="button"
-                    id="drawer-download-all-word"
+                    id="drawer-download-module-word"
                     class="btn-secondary"
-                    style="width:100%;padding:8px 10px;font-size:0.8rem;cursor:pointer;"
+                    style="width:100%;padding:8px 10px;font-size:0.8rem;margin-bottom:8px;cursor:pointer;"
                   >
-                    📝 Télécharger Word (Tous les rapports)
+                    📝 Télécharger Word du module choisi
                   </button>
+
+                  <div style="border-top:1px dashed #cbd5e1;padding-top:8px;margin-top:4px;">
+                    <button
+                      type="button"
+                      id="drawer-print-all-pdf"
+                      class="btn-secondary"
+                      style="width:100%;padding:7px 10px;font-size:0.76rem;margin-bottom:5px;cursor:pointer;"
+                    >
+                      🖨️ Imprimer PDF (Tous les modules)
+                    </button>
+                    <button
+                      type="button"
+                      id="drawer-download-all-word"
+                      class="btn-secondary"
+                      style="width:100%;padding:7px 10px;font-size:0.76rem;cursor:pointer;"
+                    >
+                      📝 Télécharger Word (Tous les modules)
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -238,16 +293,44 @@ export function initHeader(logoutUserFn = null) {
       });
     });
 
+    headerEl.querySelector('#drawer-report-module-select')?.addEventListener('change', (e) => {
+      selectedReportModule = e.target.value || 'depouillement';
+    });
+
+    headerEl.querySelector('#drawer-print-size')?.addEventListener('change', (e) => {
+      drawerPrintSize = Math.min(24, Math.max(12, Number(e.target.value) || 12));
+    });
+
+    headerEl.querySelector('#drawer-print-font')?.addEventListener('change', (e) => {
+      drawerPrintFont = e.target.value || '12';
+    });
+
+    headerEl.querySelector('#drawer-print-module-pdf')?.addEventListener('click', () => {
+      const modId =
+        headerEl.querySelector('#drawer-report-module-select')?.value || selectedReportModule;
+      drawerOpen = false;
+      paint();
+      printModuleReportPdf(modId, { fontSize: drawerPrintSize, fontFamily: drawerPrintFont });
+    });
+
+    headerEl.querySelector('#drawer-download-module-word')?.addEventListener('click', () => {
+      const modId =
+        headerEl.querySelector('#drawer-report-module-select')?.value || selectedReportModule;
+      drawerOpen = false;
+      paint();
+      downloadModuleReportWord(modId, { fontSize: drawerPrintSize, fontFamily: drawerPrintFont });
+    });
+
     headerEl.querySelector('#drawer-print-all-pdf')?.addEventListener('click', () => {
       drawerOpen = false;
       paint();
-      printAllAppReportsPdf();
+      printAllAppReportsPdf({ fontSize: drawerPrintSize, fontFamily: drawerPrintFont });
     });
 
     headerEl.querySelector('#drawer-download-all-word')?.addEventListener('click', () => {
       drawerOpen = false;
       paint();
-      downloadAllAppReportsWord();
+      downloadAllAppReportsWord({ fontSize: drawerPrintSize, fontFamily: drawerPrintFont });
     });
 
     headerEl.querySelector('#emm-drawer-logout')?.addEventListener('click', async () => {
