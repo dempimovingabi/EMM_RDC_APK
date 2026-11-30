@@ -1,17 +1,25 @@
 // js/utils/report-export.js
-// Export PDF (taille 12..24 & police 12), Word (.doc), raccourcis par module & persistance — EMM RD CONGO
+// Export PDF (taille 12..24 & 14 polices), Word (.doc), raccourcis par module & persistance — EMM RD CONGO
 
 const STORAGE_MODULE_REPORTS_KEY = 'emm_modules_reports_v1';
 
 export const REPORT_FONT_SIZES = [12, 14, 16, 18, 20, 22, 24];
 
 export const REPORT_FONT_FAMILIES = [
-  { id: '12', label: 'Police 12 (Arial / Sans-Serif)', css: "Arial, Helvetica, sans-serif" },
-  { id: 'arial', label: 'Arial', css: "Arial, Helvetica, sans-serif" },
-  { id: 'calibri', label: 'Calibri', css: "Calibri, 'Segoe UI', Arial, sans-serif" },
-  { id: 'times', label: 'Times New Roman', css: "'Times New Roman', Times, serif" },
-  { id: 'georgia', label: 'Georgia', css: "Georgia, serif" },
-  { id: 'verdana', label: 'Verdana', css: "Verdana, Geneva, sans-serif" }
+  { id: '12', label: '1. Police 12 (Arial / Sans-Serif)', css: "Arial, Helvetica, sans-serif" },
+  { id: 'arial', label: '2. Arial', css: "Arial, Helvetica, sans-serif" },
+  { id: 'calibri', label: '3. Calibri', css: "Calibri, 'Segoe UI', Arial, sans-serif" },
+  { id: 'times', label: '4. Times New Roman', css: "'Times New Roman', Times, serif" },
+  { id: 'georgia', label: '5. Georgia', css: "Georgia, serif" },
+  { id: 'verdana', label: '6. Verdana', css: "Verdana, Geneva, sans-serif" },
+  { id: 'tahoma', label: '7. Tahoma', css: "Tahoma, Geneva, sans-serif" },
+  { id: 'trebuchet', label: '8. Trebuchet MS', css: "'Trebuchet MS', 'Segoe UI', sans-serif" },
+  { id: 'segoe', label: '9. Segoe UI', css: "'Segoe UI', Roboto, Arial, sans-serif" },
+  { id: 'roboto', label: '10. Roboto', css: "Roboto, 'Helvetica Neue', Arial, sans-serif" },
+  { id: 'courier', label: '11. Courier New', css: "'Courier New', Courier, monospace" },
+  { id: 'garamond', label: '12. Garamond', css: "Garamond, Baskerville, 'Times New Roman', serif" },
+  { id: 'palatino', label: '13. Palatino Linotype', css: "'Palatino Linotype', 'Book Antiqua', Palatino, serif" },
+  { id: 'lucida', label: '14. Lucida Sans', css: "'Lucida Sans Unicode', 'Lucida Grande', sans-serif" }
 ];
 
 export const PRINTABLE_MODULES_LIST = [
@@ -104,7 +112,7 @@ export function renderPrintStyleControls({
     <select
       id="${escapeHtml(fontId)}"
       aria-label="Police d'écriture à l'impression"
-      style="padding:6px 8px;border-radius:8px;border:1px solid #94a3b8;background:#ffffff;color:#0f172a;font-size:0.78rem;font-weight:700;"
+      style="padding:6px 8px;border-radius:8px;border:1px solid #94a3b8;background:#ffffff;color:#0f172a;font-size:0.78rem;font-weight:700;max-width:190px;"
     >
       ${fontOptions}
     </select>
