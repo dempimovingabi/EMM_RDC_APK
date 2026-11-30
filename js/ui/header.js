@@ -1,5 +1,5 @@
 // js/ui/header.js
-// En-tête applicatif, Sélecteur de Province & Menu Hamburger — EMM RD CONGO
+// En-tête applicatif, Luminosité, Sélecteur de Province & Menu Hamburger — EMM RD CONGO
 
 import { store } from '../core/store.js';
 import { router } from '../core/router.js';
@@ -21,6 +21,18 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function applyBrightness(isDark) {
+  const dark = Boolean(isDark);
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('dark-mode', dark);
+    document.body.style.filter = dark ? 'brightness(0.92)' : 'brightness(1)';
+  }
+  try {
+    localStorage.setItem('emm_dark_mode', String(dark));
+  } catch (_) {}
+  store.setState({ darkMode: dark });
 }
 
 function getDrawerRoutes(user) {
@@ -50,10 +62,23 @@ export function initHeader(logoutUserFn = null) {
   let drawerPrintSize = 12;
   let drawerPrintFont = '12';
 
+  const savedDark = localStorage.getItem('emm_dark_mode');
+  if (savedDark === 'true' || savedDark === 'false') {
+    const isDark = savedDark === 'true';
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('dark-mode', isDark);
+      document.body.style.filter = isDark ? 'brightness(0.92)' : 'brightness(1)';
+    }
+    if (Boolean(store.getState()?.darkMode) !== isDark) {
+      store.setState({ darkMode: isDark });
+    }
+  }
+
   const paint = () => {
     const state = store.getState() || {};
     const user = state.user || null;
     const currentRoute = state.currentRoute || 'dashboard';
+    const isDark = Boolean(state.darkMode);
 
     if (!user || currentRoute === 'login') {
       headerEl.classList.add('hidden');
@@ -115,7 +140,7 @@ export function initHeader(logoutUserFn = null) {
     ).join('');
 
     headerEl.innerHTML = `
-      <div class="header-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 2px;color:#ffffff;">
+      <div class="header-bar" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 2px;color:#ffffff;">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           <button
             type="button"
@@ -138,10 +163,19 @@ export function initHeader(logoutUserFn = null) {
         </div>
 
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button
+            type="button"
+            id="emm-brightness-btn"
+            aria-label="Basculer la luminosité / thème"
+            title="${isDark ? 'Passer en mode clair (Luminosité normale)' : 'Passer en mode sombre / luminosité douce'}"
+            style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;border:1px solid rgba(255,255,255,0.55);background:rgba(255,255,255,0.16);color:#ffffff;font-size:1rem;cursor:pointer;flex-shrink:0;"
+          >
+            ${isDark ? '☀️' : '🌙'}
+          </button>
           <select
             id="emm-province-select"
             aria-label="Choisir la province"
-            style="padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.4);background:#ffffff;color:#0f172a;font-size:0.75rem;font-weight:700;max-width:140px;"
+            style="padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.4);background:#ffffff;color:#0f172a;font-size:0.75rem;font-weight:700;max-width:130px;"
           >
             ${provinceOptions}
           </select>
@@ -165,14 +199,24 @@ export function initHeader(logoutUserFn = null) {
                     <div style="font-size:0.92rem;font-weight:800;color:#0a6e2c;">EMM RD CONGO</div>
                     <div style="font-size:0.74rem;color:#475569;">${escapeHtml(activeProvince)}</div>
                   </div>
-                  <button
-                    type="button"
-                    id="emm-drawer-close"
-                    aria-label="Fermer le menu"
-                    style="width:32px;height:32px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer;"
-                  >
-                    ✕
-                  </button>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <button
+                      type="button"
+                      id="emm-drawer-brightness"
+                      aria-label="Basculer la luminosité"
+                      style="padding:5px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:0.75rem;font-weight:700;cursor:pointer;"
+                    >
+                      ${isDark ? '☀️ Clair' : '🌙 Sombre'}
+                    </button>
+                    <button
+                      type="button"
+                      id="emm-drawer-close"
+                      aria-label="Fermer le menu"
+                      style="width:32px;height:32px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer;"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
 
                 <div style="margin-bottom:14px;">
@@ -255,6 +299,14 @@ export function initHeader(logoutUserFn = null) {
           : ''
       }
     `;
+
+    const toggleBrightness = () => {
+      const currentDark = Boolean(store.getState()?.darkMode);
+      applyBrightness(!currentDark);
+    };
+
+    headerEl.querySelector('#emm-brightness-btn')?.addEventListener('click', toggleBrightness);
+    headerEl.querySelector('#emm-drawer-brightness')?.addEventListener('click', toggleBrightness);
 
     headerEl.querySelector('#emm-hamburger-btn')?.addEventListener('click', () => {
       drawerOpen = !drawerOpen;
