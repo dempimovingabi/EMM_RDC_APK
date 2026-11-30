@@ -3,7 +3,8 @@
 
 import { store } from '../core/store.js';
 import { router } from '../core/router.js';
-import { PROVINCES_RDC, ROUTES } from '../config/routes.js';
+import { PROVINCES_RDC } from '../config/constants.js';
+import { ROUTES } from '../config/routes.js';
 import { printAllAppReportsPdf, downloadAllAppReportsWord } from '../utils/report-export.js';
 
 function escapeHtml(str) {
@@ -30,15 +31,12 @@ function getDrawerRoutes(user) {
   if (role === 'admin' || role === 'super_admin' || role === 'administrateur') {
     list.push({ id: 'parametres', label: '⚙️ Paramètres' });
   }
-  return list.filter((item) => Boolean(ROUTES[item.id]));
+  return list.filter((item) => Boolean(ROUTES?.[item.id]));
 }
 
 export function initHeader(logoutUserFn = null) {
   const headerEl = document.getElementById('app-header');
-  if (!headerEl) {
-    console.warn('[EMM Header] Élément #app-header introuvable.');
-    return;
-  }
+  if (!headerEl) return;
 
   let drawerOpen = false;
 
@@ -46,9 +44,8 @@ export function initHeader(logoutUserFn = null) {
     const state = store.getState() || {};
     const user = state.user || null;
     const currentRoute = state.currentRoute || 'dashboard';
-    const isLoggedIn = Boolean(user) || Boolean(state.isAuthenticated);
 
-    if (!isLoggedIn || currentRoute === 'login') {
+    if (!user || currentRoute === 'login') {
       headerEl.classList.add('hidden');
       headerEl.style.display = 'none';
       headerEl.innerHTML = '';
@@ -58,16 +55,18 @@ export function initHeader(logoutUserFn = null) {
 
     const activeProvince =
       state.activeProvince ||
+      user.province ||
       localStorage.getItem('emm_active_province') ||
       'KASAÏ-CENTRAL';
 
     headerEl.classList.remove('hidden');
     headerEl.style.display = 'block';
 
-    const routeTitle = ROUTES[currentRoute]?.title || 'EMM RD CONGO';
-    const provinceList = Array.isArray(PROVINCES_RDC) && PROVINCES_RDC.length > 0
-      ? PROVINCES_RDC
-      : [activeProvince];
+    const routeTitle = ROUTES?.[currentRoute]?.title || 'EMM RD CONGO';
+    const provinceList =
+      Array.isArray(PROVINCES_RDC) && PROVINCES_RDC.length > 0
+        ? PROVINCES_RDC
+        : [activeProvince];
 
     const provinceOptions = provinceList
       .map(
@@ -116,7 +115,7 @@ export function initHeader(logoutUserFn = null) {
               ${escapeHtml(routeTitle)}
             </div>
             <div style="font-size:0.72rem;opacity:0.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${escapeHtml(user?.name || user?.email || 'Membre')} • ${escapeHtml(user?.role || 'Utilisateur')}
+              ${escapeHtml(user.email || 'Membre')} • ${escapeHtml(user.role || 'Utilisateur')}
             </div>
           </div>
         </div>
@@ -257,7 +256,7 @@ export function initHeader(logoutUserFn = null) {
       if (typeof logoutUserFn === 'function') {
         await logoutUserFn();
       } else {
-        store.setState({ user: null, isAuthenticated: false });
+        store.setUser(null);
         router.navigate('login');
       }
     });
