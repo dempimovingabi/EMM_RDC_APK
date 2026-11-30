@@ -35,15 +35,20 @@ function getDrawerRoutes(user) {
 
 export function initHeader(logoutUserFn = null) {
   const headerEl = document.getElementById('app-header');
-  if (!headerEl) return;
+  if (!headerEl) {
+    console.warn('[EMM Header] Élément #app-header introuvable.');
+    return;
+  }
 
   let drawerOpen = false;
 
   const paint = () => {
-    const state = store.getState();
-    const { user, activeProvince, currentRoute, isAuthenticated } = state;
+    const state = store.getState() || {};
+    const user = state.user || null;
+    const currentRoute = state.currentRoute || 'dashboard';
+    const isLoggedIn = Boolean(user) || Boolean(state.isAuthenticated);
 
-    if (!isAuthenticated || !user) {
+    if (!isLoggedIn || currentRoute === 'login') {
       headerEl.classList.add('hidden');
       headerEl.style.display = 'none';
       headerEl.innerHTML = '';
@@ -51,16 +56,27 @@ export function initHeader(logoutUserFn = null) {
       return;
     }
 
+    const activeProvince =
+      state.activeProvince ||
+      localStorage.getItem('emm_active_province') ||
+      'KASAÏ-CENTRAL';
+
     headerEl.classList.remove('hidden');
     headerEl.style.display = 'block';
 
     const routeTitle = ROUTES[currentRoute]?.title || 'EMM RD CONGO';
-    const provinceOptions = PROVINCES_RDC.map(
-      (p) =>
-        `<option value="${escapeHtml(p)}" ${
-          p === activeProvince ? 'selected' : ''
-        }>${escapeHtml(p)}</option>`
-    ).join('');
+    const provinceList = Array.isArray(PROVINCES_RDC) && PROVINCES_RDC.length > 0
+      ? PROVINCES_RDC
+      : [activeProvince];
+
+    const provinceOptions = provinceList
+      .map(
+        (p) =>
+          `<option value="${escapeHtml(p)}" ${
+            p === activeProvince ? 'selected' : ''
+          }>${escapeHtml(p)}</option>`
+      )
+      .join('');
 
     const navLinksHtml = getDrawerRoutes(user)
       .map(
@@ -83,7 +99,7 @@ export function initHeader(logoutUserFn = null) {
       .join('');
 
     headerEl.innerHTML = `
-      <div class="header-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px;color:#ffffff;">
+      <div class="header-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 2px;color:#ffffff;">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           <button
             type="button"
@@ -91,7 +107,7 @@ export function initHeader(logoutUserFn = null) {
             class="hamburger-btn"
             aria-label="Ouvrir le menu hamburger"
             aria-expanded="${drawerOpen ? 'true' : 'false'}"
-            style="display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:8px;border:1px solid #ffffff;background:#ffffff;color:#0a6e2c;font-size:1.25rem;font-weight:900;cursor:pointer;flex-shrink:0;"
+            style="display:inline-flex !important;align-items:center;justify-content:center;width:38px;height:38px;border-radius:8px;border:1px solid #ffffff;background:#ffffff;color:#0a6e2c;font-size:1.25rem;font-weight:900;cursor:pointer;flex-shrink:0;"
           >
             ☰
           </button>
@@ -100,7 +116,7 @@ export function initHeader(logoutUserFn = null) {
               ${escapeHtml(routeTitle)}
             </div>
             <div style="font-size:0.72rem;opacity:0.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${escapeHtml(user.name || user.email || 'Membre')} • ${escapeHtml(user.role || 'Utilisateur')}
+              ${escapeHtml(user?.name || user?.email || 'Membre')} • ${escapeHtml(user?.role || 'Utilisateur')}
             </div>
           </div>
         </div>
@@ -131,7 +147,7 @@ export function initHeader(logoutUserFn = null) {
                 <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #e2e8f0;">
                   <div>
                     <div style="font-size:0.92rem;font-weight:800;color:#0a6e2c;">EMM RD CONGO</div>
-                    <div style="font-size:0.74rem;color:#475569;">${escapeHtml(activeProvince || 'KASAÏ-CENTRAL')}</div>
+                    <div style="font-size:0.74rem;color:#475569;">${escapeHtml(activeProvince)}</div>
                   </div>
                   <button
                     type="button"
@@ -248,7 +264,10 @@ export function initHeader(logoutUserFn = null) {
   };
 
   paint();
-  store.subscribe(paint);
+  if (typeof store.subscribe === 'function') {
+    store.subscribe(paint);
+  }
+  window.addEventListener('emm:route-changed', paint);
 }
 
 export const renderHeader = initHeader;
