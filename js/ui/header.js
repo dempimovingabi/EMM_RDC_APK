@@ -82,9 +82,10 @@ export function renderHeader(headerEl) {
           <button
             type="button"
             id="emm-hamburger-btn"
-            aria-label="Ouvrir le menu"
+            class="hamburger-btn"
+            aria-label="Ouvrir le menu hamburger"
             aria-expanded="${drawerOpen ? 'true' : 'false'}"
-            style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;border:1px solid rgba(255,255,255,0.35);background:rgba(255,255,255,0.12);color:#ffffff;font-size:1.15rem;cursor:pointer;flex-shrink:0;"
+            style="display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:8px;border:1px solid #ffffff;background:#ffffff;color:#0a6e2c;font-size:1.25rem;font-weight:900;cursor:pointer;flex-shrink:0;"
           >
             ☰
           </button>
@@ -92,7 +93,7 @@ export function renderHeader(headerEl) {
             <div style="font-size:0.88rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
               ${escapeHtml(routeTitle)}
             </div>
-            <div style="font-size:0.72rem;opacity:0.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            <div style="font-size:0.72rem;opacity:0.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
               ${escapeHtml(user.name || user.email || 'Membre')} • ${escapeHtml(user.role || 'Utilisateur')}
             </div>
           </div>
