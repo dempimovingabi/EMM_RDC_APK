@@ -1,5 +1,5 @@
 // js/core/router.js
-// Gestionnaire de navigation SPA avec retour pas à pas jusqu'au tableau de bord — EMM RD CONGO
+// Gestionnaire de navigation SPA avec barre Retour persistante (module / dossier / sous-dossier -> tableau de bord) — EMM RD CONGO
 
 import { ROUTES, DEFAULT_AUTHENTICATED_ROUTE, DEFAULT_GUEST_ROUTE } from '../config/routes.js';
 import { canAccessRoute } from './permissions.js';
@@ -179,16 +179,59 @@ class Router {
     this.handlers = new Map();
     this.containerSelector = '#app-main';
     this.fallbackHandler = null;
-    this._isGoingBack = false;
-    this._currentEntry = null;
-    this._bindGlobalBackInterception();
+    this._internalViewSteps = [];
+    this._lastViewFingerprint = '';
+    this._observer = null;
+    this._initPersistentUi();
+  }
+
+  _initPersistentUi() {
+    if (typeof document === 'undefined') return;
+
+    const attach = () => {
+      this._renderPersistentBackBar();
+      this._watchMainContainer();
+      this._bindGlobalBackInterception();
+      if (typeof store.subscribe === 'function' && !this._storeSubscribed) {
+        this._storeSubscribed = true;
+        store.subscribe(() => this._renderPersistentBackBar());
+      }
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', attach);
+    } else {
+      attach();
+    }
+  }
+
+  _watchMainContainer() {
+    const mainEl = this.getContainer();
+    if (!mainEl || this._observer) return;
+
+    this._observer = new MutationObserver(() => {
+      const currentRoute = store.getState()?.currentRoute;
+      if (!currentRoute || currentRoute === 'login') return;
+
+      const activeTabEl = mainEl.querySelector('.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]');
+      const subHeading = mainEl.querySelector('h3, h4')?.textContent?.trim() || '';
+      const activeTabText = activeTabEl?.textContent?.trim() || '';
+      const fp = `${currentRoute}::${activeTabText}::${subHeading}`;
+
+      if (fp !== this._lastViewFingerprint) {
+        this._lastViewFingerprint = fp;
+        this._recordCurrentSubstate();
+      }
+      this._renderPersistentBackBar();
+    });
+
+    this._observer.observe(mainEl, { childList: true, subtree: true });
   }
 
   _bindGlobalBackInterception() {
     if (typeof document === 'undefined' || document.__emmBackBound) return;
     document.__emmBackBound = true;
 
-    // Intercepte tout bouton existant portant "retour" ou data-action="back" dans les modules / dossiers / sous-dossiers
     document.addEventListener(
       'click',
       (e) => {
@@ -214,19 +257,9 @@ class Router {
 
         if (!isExplicitBack) return;
 
-        const handledLocally = this.stepBackInsideView();
-        if (handledLocally) {
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-
-        const currentRoute = store.getState()?.currentRoute;
-        if (currentRoute && currentRoute !== 'dashboard' && currentRoute !== 'login') {
-          e.preventDefault();
-          e.stopPropagation();
-          this.goBack();
-        }
+        e.preventDefault();
+        e.stopPropagation();
+        this.goBack();
       },
       true
     );
@@ -247,7 +280,7 @@ class Router {
       return true;
     }
 
-    // 2. Si un onglet secondaire / sous-dossier est actif (pas le premier onglet principal), revenir au précédent
+    // 2. Si un onglet secondaire / dossier / sous-dossier est actif, revenir au précédent
     const tabsBar = container.querySelector('.tabs-bar');
     if (tabsBar) {
       const tabs = Array.from(tabsBar.querySelectorAll('.tab-btn, [role="tab"]'));
@@ -289,71 +322,103 @@ class Router {
     }
   }
 
-  _ensureGlobalBackBar(container, routeId, routeTitle) {
-    if (!container || routeId === 'login') return;
-    const existing = container.querySelector('.emm-global-back-bar');
-    if (existing) existing.remove();
+  _getOrCreatePersistentBarHost() {
+    if (typeof document === 'undefined') return null;
+    let host = document.getElementById('emm-persistent-back-bar');
+    if (host) return host;
 
-    const stack = readNavStack();
+    const mainEl = this.getContainer();
+    if (!mainEl || !mainEl.parentNode) return null;
+
+    host = document.createElement('div');
+    host.id = 'emm-persistent-back-bar';
+    host.className = 'no-print';
+    mainEl.parentNode.insertBefore(host, mainEl);
+    return host;
+  }
+
+  _renderPersistentBackBar() {
+    const host = this._getOrCreatePersistentBarHost();
+    if (!host) return;
+
+    const state = store.getState() || {};
+    const user = state.user || null;
+    const routeId = state.currentRoute || 'login';
+
+    if (!user || routeId === 'login') {
+      host.style.display = 'none';
+      host.innerHTML = '';
+      return;
+    }
+
+    host.style.display = 'block';
+    const routeTitle = ROUTES?.[routeId]?.title || routeId;
     const isDashboard = routeId === 'dashboard';
-    const hasHistory = stack.length > 1;
 
-    const bar = document.createElement('div');
-    bar.className = 'emm-global-back-bar no-print';
-    bar.style.cssText =
-      'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:6px 10px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;';
+    const mainEl = this.getContainer();
+    const activeTabBtn = mainEl?.querySelector('.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]');
+    const subLabel = activeTabBtn?.textContent?.trim() || '';
 
-    bar.innerHTML = `
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <button
-          type="button"
-          id="emm-global-back-btn"
-          data-emm-back-handled="1"
-          class="btn-secondary"
-          style="padding:5px 10px;font-size:0.78rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"
-        >
-          ⬅️ ${isDashboard ? 'Tableau de bord' : hasHistory ? 'Retour' : 'Retour au Tableau de bord'}
-        </button>
-        ${
-          !isDashboard
-            ? `<button
-                type="button"
-                id="emm-global-home-btn"
-                data-emm-back-handled="1"
-                style="padding:5px 9px;font-size:0.75rem;font-weight:700;border-radius:8px;border:1px solid #86efac;background:#ecfdf5;color:#0a6e2c;cursor:pointer;"
-              >
-                🏠 Tableau de bord
-              </button>`
-            : ''
-        }
+    host.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 8px;padding:7px 10px;border-radius:10px;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button
+            type="button"
+            id="emm-global-back-btn"
+            data-emm-back-handled="1"
+            class="btn-secondary"
+            style="padding:6px 12px;font-size:0.8rem;font-weight:800;border-radius:8px;border:1px solid #0a6e2c;background:#ecfdf5;color:#0a6e2c;cursor:pointer;display:inline-flex;align-items:center;gap:5px;"
+          >
+            ⬅️ Retour
+          </button>
+          ${
+            !isDashboard
+              ? `<button
+                  type="button"
+                  id="emm-global-home-btn"
+                  data-emm-back-handled="1"
+                  style="padding:6px 10px;font-size:0.76rem;font-weight:700;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;"
+                >
+                  🏠 Tableau de bord
+                </button>`
+              : ''
+          }
+        </div>
+        <div style="text-align:right;min-width:0;">
+          <div style="font-size:0.78rem;font-weight:800;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            ${escapeHtml(routeTitle)}
+          </div>
+          ${
+            subLabel
+              ? `<div style="font-size:0.7rem;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(subLabel)}</div>`
+              : ''
+          }
+        </div>
       </div>
-      <span style="font-size:0.75rem;font-weight:700;color:#475569;">
-        ${escapeHtml(routeTitle || routeId)}
-      </span>
     `;
 
-    bar.querySelector('#emm-global-back-btn')?.addEventListener('click', () => {
-      if (isDashboard) {
-        this.navigate('dashboard', {}, { fromBack: true });
-        return;
-      }
+    host.querySelector('#emm-global-back-btn')?.addEventListener('click', () => {
       this.goBack();
     });
 
-    bar.querySelector('#emm-global-home-btn')?.addEventListener('click', () => {
+    host.querySelector('#emm-global-home-btn')?.addEventListener('click', () => {
       writeNavStack([{ routeId: 'dashboard', params: {}, substate: {} }]);
       this.navigate('dashboard', {}, { fromBack: true });
     });
-
-    container.prepend(bar);
   }
 
   async goBack() {
     const handledInside = this.stepBackInsideView();
-    if (handledInside) return;
+    if (handledInside) {
+      this._renderPersistentBackBar();
+      return;
+    }
 
     const currentRoute = store.getState()?.currentRoute || DEFAULT_AUTHENTICATED_ROUTE;
-    if (currentRoute === 'dashboard') return;
+    if (currentRoute === 'dashboard') {
+      this._renderPersistentBackBar();
+      return;
+    }
 
     const stack = readNavStack();
     if (stack.length > 0 && stack[stack.length - 1].routeId === currentRoute) {
@@ -412,7 +477,6 @@ class Router {
     const prevRoute = store.getState()?.currentRoute;
     store.setState({ currentRoute: targetId });
 
-    // Mise à jour de la pile d'historique jusqu'au tableau de bord
     if (targetId === 'login') {
       writeNavStack([]);
     } else if (!navOptions.fromBack) {
@@ -431,6 +495,9 @@ class Router {
       }
     }
 
+    this._renderPersistentBackBar();
+    this._watchMainContainer();
+
     const container = this.getContainer();
     if (!container) return;
 
@@ -442,8 +509,8 @@ class Router {
           <p>Module en cours de préparation (${targetId}).</p>
         </div>
       `;
-      this._ensureGlobalBackBar(container, targetId, routeConfig?.title);
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
+      this._renderPersistentBackBar();
       return;
     }
 
@@ -454,8 +521,8 @@ class Router {
         fromBack: Boolean(navOptions.fromBack),
         restoreSubstate: navOptions.restoreSubstate || null
       });
-      this._ensureGlobalBackBar(container, targetId, routeConfig?.title);
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
+      this._renderPersistentBackBar();
       window.dispatchEvent(
         new CustomEvent('emm:route-changed', {
           detail: {
@@ -475,8 +542,8 @@ class Router {
           <p>Impossible de charger la vue demandée pour le moment.</p>
         </div>
       `;
-      this._ensureGlobalBackBar(container, targetId, routeConfig?.title);
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
+      this._renderPersistentBackBar();
     }
   }
 }
