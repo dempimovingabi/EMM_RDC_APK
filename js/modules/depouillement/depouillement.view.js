@@ -33,6 +33,14 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function sanitizeFilePart(str) {
+  return String(str ?? 'rapport')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/gi, '_')
+    .replace(/^_+|_+$/g, '') || 'rapport';
+}
+
 function formatNum(val) {
   return (Number(val) || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 }
@@ -136,21 +144,100 @@ function notifyUser(msg, type = 'info') {
   console.log('[EMM Dépouillement]', msg);
 }
 
-function renderDocImportBlock(inputId, importedFileName) {
+function triggerPrintPdf(reportHtml, titleText) {
+  const printWindow = window.open('', '_blank', 'width=900,height=700');
+  if (printWindow) {
+    printWindow.document.open();
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+        <meta charset="UTF-8" />
+        <title>${escapeHtml(titleText)}</title>
+        <style>
+          body { font-family: Arial, sans-serif; color: #0f172a; padding: 20px; background: #ffffff; }
+          table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; font-size: 12px; }
+          h2, h3, h4 { color: #0a6e2c; margin-top: 12px; }
+          @media print { .no-print { display: none; } }
+        </style>
+      </head>
+      <body>
+        ${reportHtml}
+        <script>
+          window.onload = function () {
+            setTimeout(function () {
+              window.print();
+            }, 150);
+          };
+        <\/script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+    return;
+  }
+  window.print();
+}
+
+function triggerDownloadWord(reportHtml, filenameBase, titleText) {
+  const wordDoc = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office"
+          xmlns:w="urn:schemas-microsoft-com:office:word"
+          xmlns="http://www.w3.org/TR/REC-html40">
+    <head>
+      <meta charset="utf-8" />
+      <title>${escapeHtml(titleText)}</title>
+      <style>
+        body { font-family: Calibri, Arial, sans-serif; color: #0f172a; font-size: 11pt; }
+        table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        th, td { border: 1px solid #94a3b8; padding: 6px 8px; text-align: left; }
+        h2, h3, h4 { color: #0a6e2c; }
+      </style>
+    </head>
+    <body>${reportHtml}</body>
+    </html>
+  `;
+  const blob = new Blob(['\ufeff', wordDoc], {
+    type: 'application/msword;charset=utf-8'
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${sanitizeFilePart(filenameBase)}.doc`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderReportActionButtons(suffix = '') {
   return `
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px dashed #64748b;">
-      <label for="${escapeHtml(inputId)}" class="btn-secondary" style="cursor:pointer;margin:0;padding:6px 10px;font-size:0.78rem;display:inline-flex;align-items:center;gap:6px;">
-        📄 Importer un fichier (PDF / Word)
-      </label>
-      <input
-        id="${escapeHtml(inputId)}"
-        type="file"
-        accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        style="display:none;"
-      />
-      <span style="font-size:0.76rem;color:${importedFileName ? '#0a6e2c' : '#475569'};font-weight:700;">
-        ${importedFileName ? `✅ Fichier joint : ${escapeHtml(importedFileName)}` : 'Formats acceptés : PDF, DOC, DOCX'}
-      </span>
+    <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button
+        type="button"
+        class="btn-primary btn-print-pdf"
+        data-suffix="${escapeHtml(suffix)}"
+        style="padding:7px 11px;font-size:0.78rem;"
+      >
+        🖨️ Imprimer / Enregistrer PDF
+      </button>
+      <button
+        type="button"
+        class="btn-secondary btn-download-word"
+        data-suffix="${escapeHtml(suffix)}"
+        style="padding:7px 11px;font-size:0.78rem;"
+      >
+        📝 Télécharger Word (.doc)
+      </button>
+      <button
+        type="button"
+        class="btn-secondary btn-archive-next"
+        data-suffix="${escapeHtml(suffix)}"
+        style="padding:7px 11px;font-size:0.78rem;border-color:#0a6e2c;color:#0a6e2c;font-weight:700;"
+      >
+        🗂️ Archiver & Nouveau rapport
+      </button>
     </div>
   `;
 }
@@ -306,28 +393,10 @@ export async function renderDepouillementView(container) {
   let selectedEntiteId = '';
   let activeRubriqueNom = RUBRIQUES_NOMINATIVES[0];
   let selectedForDeleteIds = new Set();
-  let importedDocName = '';
 
   const bridge = await getFirestoreBridge();
   const colSeances = bridge?.COLLECTIONS?.DEPOUILLEMENTS || 'depouillements';
   const colArchives = bridge?.COLLECTIONS?.ARCHIVES || 'archives';
-
-  function bindDocImportListeners(rootEl) {
-    rootEl.querySelectorAll('input[type="file"][accept*=".pdf"]').forEach((input) => {
-      input.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        importedDocName = file.name;
-        notifyUser(`Fichier sélectionné : ${file.name}`, 'success');
-        window.dispatchEvent(
-          new CustomEvent('emm:document-imported', {
-            detail: { file, fileName: file.name, module: 'depouillement' }
-          })
-        );
-        render();
-      });
-    });
-  }
 
   function getLocalSeances() {
     const deletedSet = getDeletedIdsSet();
@@ -512,9 +581,8 @@ export async function renderDepouillementView(container) {
 
       container.innerHTML = `
         <section class="module-page depouillement-page" style="background:#ffffff;color:#0f172a;padding:10px;border-radius:12px;">
-          <div class="page-header" style="color:#0f172a;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <h2 style="color:#0f172a;margin:0;">🧾 Dépouillement — ${escapeHtml(province)}</h2>
-            ${renderDocImportBlock('dep-header-doc-input', importedDocName)}
+          <div class="page-header" style="color:#0f172a;">
+            <h2 style="color:#0f172a;">🧾 Dépouillement — ${escapeHtml(province)}</h2>
           </div>
 
           <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;padding:10px 14px;font-size:0.82rem;">
@@ -568,8 +636,6 @@ export async function renderDepouillementView(container) {
           <div id="dep-tab-host" style="color:#0f172a;"></div>
         </section>
       `;
-
-      bindDocImportListeners(container);
 
       container.querySelectorAll('[data-dtab]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -1458,10 +1524,13 @@ export async function renderDepouillementView(container) {
       host.innerHTML = `
         <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;">
           <p style="color:#334155;margin-bottom:10px;">Aucune séance à afficher dans le rapport.</p>
-          ${renderDocImportBlock('dep-rapport-empty-doc-input', importedDocName)}
+          <button type="button" id="btn-go-new-seance-rapport" class="btn-primary">➕ Ouvrir une nouvelle séance</button>
         </div>
       `;
-      bindDocImportListeners(host);
+      host.querySelector('#btn-go-new-seance-rapport')?.addEventListener('click', async () => {
+        activeTab = 'seance';
+        await render();
+      });
       return;
     }
 
@@ -1556,11 +1625,53 @@ export async function renderDepouillementView(container) {
             )
             .join('');
 
+    const reportTitle = `Rapport Complet Dépouillement — ${activeSeance.mois || ''} ${activeSeance.annee || ''} (${activeSeance.phase || ''})`;
+    const fileBaseName = `rapport_depouillement_${province}_${activeSeance.mois || ''}_${activeSeance.annee || ''}_${activeSeance.phase || ''}`;
+
+    const printableBodyHtml = `
+      <h2>Rapport Complet — ${escapeHtml(activeSeance.mois || '')} ${escapeHtml(activeSeance.annee || '')}</h2>
+      <p>
+        Province : <strong>${escapeHtml(province)}</strong> •
+        Phase : <strong>${escapeHtml(activeSeance.phase || '')}</strong> •
+        Date : <strong>${escapeHtml(activeSeance.date || '')}</strong> •
+        Responsable : <strong>${escapeHtml(activeSeance.responsable || '—')}</strong> •
+        Statut : <strong>${escapeHtml(activeSeance.statut || 'Ouverte')}</strong>
+      </p>
+      ${entitesBlocksHtml || '<p>Aucune entité saisie dans cette séance.</p>'}
+      <p>
+        <strong>Total des soldes des entités :</strong><br>
+        Francs : <strong>${formatFc(summary.totalSoldesEntitesFc)}</strong><br>
+        Dollars : <strong>${formatUsd(summary.totalSoldesEntitesUsd)}</strong>
+      </p>
+      <h4>Dépenses Générales (Motif & Montant)</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Motif</th>
+            <th>Montant</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${depensesRowsHtml}
+        </tbody>
+      </table>
+      <p>
+        <strong>Décaissement (Transport + Dépenses générales — sans conversion) :</strong><br>
+        Décaissement en francs : <strong>${formatFc(summary.totalDecaissementFc)}</strong><br>
+        Décaissement en dollars : <strong>${formatUsd(summary.totalDecaissementUsd)}</strong>
+      </p>
+      <p>
+        <strong>Solde à transférer à la banque (sans conversion) :</strong><br>
+        Banque en francs : <strong>${formatFc(summary.soldeBanqueFc)}</strong><br>
+        Banque en dollars : <strong>${formatUsd(summary.soldeBanqueUsd)}</strong>
+      </p>
+    `;
+
     host.innerHTML = `
       <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
           <h3 style="margin:0;color:#0f172a;">Rapport Complet — ${escapeHtml(activeSeance.mois || '')} ${escapeHtml(activeSeance.annee || '')}</h3>
-          ${renderDocImportBlock('dep-rapport-top-doc-input', importedDocName)}
+          ${renderReportActionButtons('top')}
         </div>
 
         <div style="font-size:0.8rem;color:#334155;margin-bottom:12px;">
@@ -1606,11 +1717,46 @@ export async function renderDepouillementView(container) {
           Banque en dollars : <strong style="color:#0a6e2c;">${formatUsd(summary.soldeBanqueUsd)}</strong>
         </div>
 
-        ${renderDocImportBlock('dep-rapport-bottom-doc-input', importedDocName)}
+        ${renderReportActionButtons('bottom')}
       </div>
     `;
 
-    bindDocImportListeners(host);
+    host.querySelectorAll('.btn-print-pdf').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        triggerPrintPdf(printableBodyHtml, reportTitle);
+        notifyUser('Ouverture de l’impression / enregistrement PDF.', 'success');
+      });
+    });
+
+    host.querySelectorAll('.btn-download-word').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        triggerDownloadWord(printableBodyHtml, fileBaseName, reportTitle);
+        notifyUser('Document Word (.doc) téléchargé.', 'success');
+      });
+    });
+
+    host.querySelectorAll('.btn-archive-next').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (
+          !window.confirm(
+            'Archiver ce rapport et passer à un autre rapport (nouvelle séance ou séance suivante) ?'
+          )
+        ) {
+          return;
+        }
+        await archiveSeance(activeSeance);
+        if (String(selectedSeanceId) === String(activeSeance.id)) {
+          selectedSeanceId = '';
+        }
+        if (String(editingSeanceId) === String(activeSeance.id)) {
+          editingSeanceId = null;
+        }
+        selectedEntiteId = '';
+        activeTab = 'seance';
+        notifyUser('Rapport archivé. Vous pouvez ouvrir ou sélectionner un autre rapport.', 'success');
+        await render();
+      });
+    });
   }
 
   await render();
