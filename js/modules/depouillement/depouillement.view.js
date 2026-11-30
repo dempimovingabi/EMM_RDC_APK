@@ -1,7 +1,12 @@
 // js/modules/depouillement/depouillement.view.js
 // Module Dépouillement des Offrandes — EMM RD CONGO
 
-import { openReportPrintPdf, downloadReportWord } from '../../utils/report-export.js';
+import {
+  openReportPrintPdf,
+  downloadReportWord,
+  renderPrintStyleControls,
+  saveModuleReportSnapshot
+} from '../../utils/report-export.js';
 
 export const TYPES_ENTITE_OFFRANDES = [
   'Centre de Formation',
@@ -138,16 +143,22 @@ function notifyUser(msg, type = 'info') {
   console.log('[EMM Dépouillement]', msg);
 }
 
-function renderReportActionButtons(suffix = '') {
+function renderReportActionButtons(suffix = '', printSize = 12, printFont = '12') {
   return `
     <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      ${renderPrintStyleControls({
+        sizeId: `dep-print-size-${suffix}`,
+        fontId: `dep-print-font-${suffix}`,
+        defaultSize: printSize,
+        defaultFont: printFont
+      })}
       <button
         type="button"
         class="btn-primary btn-print-pdf"
         data-suffix="${escapeHtml(suffix)}"
         style="padding:7px 11px;font-size:0.78rem;"
       >
-        🖨️ Imprimer / Enregistrer PDF
+        🖨️ Imprimer PDF
       </button>
       <button
         type="button"
@@ -377,6 +388,8 @@ export async function renderDepouillementView(container) {
   let selectedEntiteId = '';
   let activeRubriqueNom = RUBRIQUES_NOMINATIVES[0];
   let selectedForDeleteIds = new Set();
+  let printSize = 12;
+  let printFont = '12';
 
   const bridge = await getFirestoreBridge();
   const colSeances = bridge?.COLLECTIONS?.DEPOUILLEMENTS || 'depouillements';
@@ -421,7 +434,11 @@ export async function renderDepouillementView(container) {
             });
           }
         });
-        return Array.from(map.values()).filter((s) => s && !s.archived);
+        const merged = Array.from(map.values()).filter((s) => s && !s.archived);
+        if (merged.length > 0) {
+          writeLocalList(STORAGE_SEANCES_KEY, merged);
+        }
+        return merged;
       }
     } catch (_) {}
 
@@ -532,17 +549,42 @@ export async function renderDepouillementView(container) {
     }
   }
 
+  function readPrintOptionsFromHost(host, suffix) {
+    const szEl = host.querySelector(`#dep-print-size-${suffix}`);
+    const fnEl = host.querySelector(`#dep-print-font-${suffix}`);
+    if (szEl) printSize = Math.min(24, Math.max(12, Number(szEl.value) || 12));
+    if (fnEl) printFont = fnEl.value || '12';
+    return { fontSize: printSize, fontFamily: printFont };
+  }
+
   function bindReportActions(host, printableHtml, fileBaseName, reportTitle, activeSeance) {
+    host.querySelectorAll('select[id^="dep-print-size-"]').forEach((sel) => {
+      sel.addEventListener('change', (e) => {
+        printSize = Math.min(24, Math.max(12, Number(e.target.value) || 12));
+      });
+    });
+
+    host.querySelectorAll('select[id^="dep-print-font-"]').forEach((sel) => {
+      sel.addEventListener('change', (e) => {
+        printFont = e.target.value || '12';
+      });
+    });
+
     host.querySelectorAll('.btn-print-pdf').forEach((btn) => {
       btn.addEventListener('click', () => {
-        openReportPrintPdf(printableHtml, reportTitle);
-        notifyUser('Ouverture de l’impression / enregistrement PDF.', 'success');
+        const opts = readPrintOptionsFromHost(host, btn.dataset.suffix || '');
+        openReportPrintPdf(printableHtml, reportTitle, opts);
+        notifyUser(
+          `Ouverture de l’impression PDF (Taille ${opts.fontSize}, Police ${opts.fontFamily}).`,
+          'success'
+        );
       });
     });
 
     host.querySelectorAll('.btn-download-word').forEach((btn) => {
       btn.addEventListener('click', () => {
-        downloadReportWord(printableHtml, fileBaseName, reportTitle);
+        const opts = readPrintOptionsFromHost(host, btn.dataset.suffix || '');
+        downloadReportWord(printableHtml, fileBaseName, reportTitle, opts);
         notifyUser('Document Word (.doc) téléchargé.', 'success');
       });
     });
@@ -653,7 +695,7 @@ export async function renderDepouillementView(container) {
               💸 Dépenses Générales & Banque
             </button>
             <button type="button" class="tab-btn ${activeTab === 'rapport' ? 'active' : ''}" data-dtab="rapport">
-              📄 Rapport Complet
+              📄 Rapport Complet (Global)
             </button>
             <button type="button" class="tab-btn ${activeTab === 'detail_entite' ? 'active' : ''}" data-dtab="detail_entite">
               📋 Rapport Détaillé par Entité
@@ -960,7 +1002,7 @@ export async function renderDepouillementView(container) {
         });
         editingSeanceId = null;
         selectedSeanceId = String(updated.id);
-        notifyUser('Séance modifiée.', 'success');
+        notifyUser('Séance enregistrée et modifiée.', 'success');
         await render();
         return;
       }
@@ -980,7 +1022,7 @@ export async function renderDepouillementView(container) {
 
       selectedSeanceId = String(created.id);
       selectedEntiteId = '';
-      notifyUser('Séance de dépouillement créée.', 'success');
+      notifyUser('Séance de dépouillement enregistrée.', 'success');
       await render();
     });
 
@@ -1397,7 +1439,7 @@ export async function renderDepouillementView(container) {
       });
 
       await persistSeance({ ...activeSeance, entites: updatedEntites });
-      notifyUser(`Offrande ajoutée dans ${activeRubriqueNom}.`, 'success');
+      notifyUser(`Offrande ajoutée et enregistrée dans ${activeRubriqueNom}.`, 'success');
       await render();
     });
 
@@ -1543,7 +1585,7 @@ export async function renderDepouillementView(container) {
         { id: `dgen_${Date.now()}`, motif, montant, devise }
       ];
       await persistSeance({ ...activeSeance, depensesGenerales: nextDep });
-      notifyUser('Dépense générale ajoutée.', 'success');
+      notifyUser('Dépense générale ajoutée et enregistrée.', 'success');
       await render();
     });
 
@@ -1590,7 +1632,7 @@ export async function renderDepouillementView(container) {
             )
             .join('');
 
-    const reportTitle = `Rapport Complet (Global) — ${activeSeance.mois || ''} ${activeSeance.annee || ''} (${activeSeance.phase || ''})`;
+    const reportTitle = `Relevé / Fiche Globale — ${activeSeance.mois || ''} ${activeSeance.annee || ''} (${activeSeance.phase || ''})`;
     const fileBaseName = `rapport_global_depouillement_${province}_${activeSeance.mois || ''}_${activeSeance.annee || ''}_${activeSeance.phase || ''}`;
 
     const printableBodyHtml = `
@@ -1632,11 +1674,16 @@ export async function renderDepouillementView(container) {
       </p>
     `;
 
+    saveModuleReportSnapshot('depouillement', {
+      title: reportTitle,
+      globalHtml: printableBodyHtml
+    });
+
     host.innerHTML = `
       <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h3 style="margin:0;color:#0f172a;">Rapport Complet (Global) — ${escapeHtml(activeSeance.mois || '')} ${escapeHtml(activeSeance.annee || '')}</h3>
-          ${renderReportActionButtons('global-top')}
+          <h3 style="margin:0;color:#0f172a;">Relevé / Fiche Globale — ${escapeHtml(activeSeance.mois || '')} ${escapeHtml(activeSeance.annee || '')}</h3>
+          ${renderReportActionButtons('global-top', printSize, printFont)}
         </div>
 
         <div style="font-size:0.8rem;color:#334155;margin-bottom:12px;">
@@ -1682,7 +1729,7 @@ export async function renderDepouillementView(container) {
           Banque en dollars : <strong style="color:#0a6e2c;">${formatUsd(summary.soldeBanqueUsd)}</strong>
         </div>
 
-        ${renderReportActionButtons('global-bottom')}
+        ${renderReportActionButtons('global-bottom', printSize, printFont)}
       </div>
     `;
 
@@ -1711,7 +1758,7 @@ export async function renderDepouillementView(container) {
       .join('');
 
     const detailHtml = buildEntiteFormDetailHtml(currentEntite, resume, '');
-    const reportTitle = `Rapport Détaillé Entité — ${currentEntite.typeEntite || ''} ${currentEntite.nomEntite || ''} (${activeSeance.mois || ''} ${activeSeance.annee || ''})`;
+    const reportTitle = `Relevé / Fiche Détaillée Entité — ${currentEntite.typeEntite || ''} ${currentEntite.nomEntite || ''} (${activeSeance.mois || ''} ${activeSeance.annee || ''})`;
     const fileBaseName = `rapport_detaille_${currentEntite.typeEntite || ''}_${currentEntite.nomEntite || ''}_${activeSeance.mois || ''}_${activeSeance.annee || ''}`;
 
     const printableBodyHtml = `
@@ -1725,22 +1772,27 @@ export async function renderDepouillementView(container) {
       ${detailHtml}
     `;
 
+    saveModuleReportSnapshot('depouillement', {
+      title: reportTitle,
+      detailHtml: printableBodyHtml
+    });
+
     host.innerHTML = `
       <div class="card" style="background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <h3 style="margin:0;color:#0f172a;">Rapport Détaillé par Entité</h3>
+          <h3 style="margin:0;color:#0f172a;">Relevé / Fiche Détaillée par Entité</h3>
           <select id="select-detail-entite" aria-label="Choisir l'entité à détailler" style="max-width:280px;background:#ffffff;color:#0f172a;border:1px solid #94a3b8;">
             ${optionsHtml}
           </select>
         </div>
 
         <div style="margin-bottom:10px;">
-          ${renderReportActionButtons('detail-top')}
+          ${renderReportActionButtons('detail-top', printSize, printFont)}
         </div>
 
         ${detailHtml}
 
-        ${renderReportActionButtons('detail-bottom')}
+        ${renderReportActionButtons('detail-bottom', printSize, printFont)}
       </div>
     `;
 
