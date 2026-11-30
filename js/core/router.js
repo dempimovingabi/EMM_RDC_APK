@@ -1,5 +1,5 @@
 // js/core/router.js
-// Gestionnaire de navigation SPA sans rechargement — EMM RD CONGO
+// Gestionnaire de navigation SPA avec retour pas à pas jusqu'au tableau de bord — EMM RD CONGO
 
 import { ROUTES, DEFAULT_AUTHENTICATED_ROUTE, DEFAULT_GUEST_ROUTE } from '../config/routes.js';
 import { canAccessRoute } from './permissions.js';
@@ -11,6 +11,8 @@ import {
   saveModuleReportSnapshot
 } from '../utils/report-export.js';
 
+const NAVIGATION_STACK_KEY = 'emm_nav_history_stack_v1';
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -20,9 +22,29 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function readNavStack() {
+  try {
+    const raw = sessionStorage.getItem(NAVIGATION_STACK_KEY) || localStorage.getItem(NAVIGATION_STACK_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function writeNavStack(stack) {
+  try {
+    const serialized = JSON.stringify(stack.slice(-40));
+    sessionStorage.setItem(NAVIGATION_STACK_KEY, serialized);
+    localStorage.setItem(NAVIGATION_STACK_KEY, serialized);
+  } catch (_) {}
+}
+
 function buildModuleReportSectionHtml(container, routeId, routeTitle, mode = 'global') {
   const clone = container.cloneNode(true);
-  clone.querySelectorAll('.emm-module-report-suite, .no-print').forEach((el) => el.remove());
+  clone.querySelectorAll('.emm-module-report-suite, .emm-global-back-bar, .no-print').forEach((el) => {
+    el.remove();
+  });
 
   const rows = Array.from(clone.querySelectorAll('table tr'));
   const tableSummary =
@@ -157,6 +179,204 @@ class Router {
     this.handlers = new Map();
     this.containerSelector = '#app-main';
     this.fallbackHandler = null;
+    this._isGoingBack = false;
+    this._currentEntry = null;
+    this._bindGlobalBackInterception();
+  }
+
+  _bindGlobalBackInterception() {
+    if (typeof document === 'undefined' || document.__emmBackBound) return;
+    document.__emmBackBound = true;
+
+    // Intercepte tout bouton existant portant "retour" ou data-action="back" dans les modules / dossiers / sous-dossiers
+    document.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target?.closest?.('button, a, [role="button"]');
+        if (!target) return;
+        if (target.dataset.emmBackHandled === '1') return;
+
+        const actionAttr = String(target.dataset.action || target.dataset.nav || '').toLowerCase();
+        const ariaLabel = String(target.getAttribute('aria-label') || '').toLowerCase();
+        const textContent = String(target.textContent || '').trim().toLowerCase();
+
+        const isExplicitBack =
+          actionAttr === 'back' ||
+          actionAttr === 'go-back' ||
+          target.id === 'btn-retour' ||
+          target.id === 'emm-global-back-btn' ||
+          ariaLabel.includes('retour') ||
+          textContent === 'retour' ||
+          textContent.startsWith('retour ') ||
+          textContent.includes('← retour') ||
+          textContent.includes('⬅️ retour') ||
+          textContent.includes('↩️ retour');
+
+        if (!isExplicitBack) return;
+
+        const handledLocally = this.stepBackInsideView();
+        if (handledLocally) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+
+        const currentRoute = store.getState()?.currentRoute;
+        if (currentRoute && currentRoute !== 'dashboard' && currentRoute !== 'login') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.goBack();
+        }
+      },
+      true
+    );
+  }
+
+  // Remonte d'un sous-dossier / dossier / onglet interne avant de quitter le module
+  stepBackInsideView() {
+    const container = this.getContainer();
+    if (!container) return false;
+
+    // 1. Fermer une modale ou un tiroir de dossier/sous-dossier ouvert
+    const openModalClose = container.querySelector(
+      '.modal-close, .close-modal, [data-dismiss="modal"], .btn-close-folder, .btn-back-subfolder'
+    );
+    if (openModalClose && openModalClose.offsetParent !== null) {
+      openModalClose.click();
+      this._recordCurrentSubstate();
+      return true;
+    }
+
+    // 2. Si un onglet secondaire / sous-dossier est actif (pas le premier onglet principal), revenir au précédent
+    const tabsBar = container.querySelector('.tabs-bar');
+    if (tabsBar) {
+      const tabs = Array.from(tabsBar.querySelectorAll('.tab-btn, [role="tab"]'));
+      const activeIdx = tabs.findIndex(
+        (t) => t.classList.contains('active') || t.getAttribute('aria-selected') === 'true'
+      );
+      if (activeIdx > 0) {
+        tabs[activeIdx - 1].click();
+        this._recordCurrentSubstate();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  _getSubstateSnapshot() {
+    const container = this.getContainer();
+    if (!container) return {};
+    const activeTabBtn = container.querySelector('.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]');
+    const activeTab =
+      activeTabBtn?.dataset?.dtab ||
+      activeTabBtn?.dataset?.tab ||
+      activeTabBtn?.textContent?.trim() ||
+      '';
+    return { activeTab };
+  }
+
+  _recordCurrentSubstate() {
+    const state = store.getState() || {};
+    const routeId = state.currentRoute;
+    if (!routeId || routeId === 'login') return;
+    const substate = this._getSubstateSnapshot();
+    const stack = readNavStack();
+    const last = stack[stack.length - 1];
+    if (last && last.routeId === routeId) {
+      last.substate = substate;
+      writeNavStack(stack);
+    }
+  }
+
+  _ensureGlobalBackBar(container, routeId, routeTitle) {
+    if (!container || routeId === 'login') return;
+    const existing = container.querySelector('.emm-global-back-bar');
+    if (existing) existing.remove();
+
+    const stack = readNavStack();
+    const isDashboard = routeId === 'dashboard';
+    const hasHistory = stack.length > 1;
+
+    const bar = document.createElement('div');
+    bar.className = 'emm-global-back-bar no-print';
+    bar.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:6px 10px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;';
+
+    bar.innerHTML = `
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <button
+          type="button"
+          id="emm-global-back-btn"
+          data-emm-back-handled="1"
+          class="btn-secondary"
+          style="padding:5px 10px;font-size:0.78rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"
+        >
+          ⬅️ ${isDashboard ? 'Tableau de bord' : hasHistory ? 'Retour' : 'Retour au Tableau de bord'}
+        </button>
+        ${
+          !isDashboard
+            ? `<button
+                type="button"
+                id="emm-global-home-btn"
+                data-emm-back-handled="1"
+                style="padding:5px 9px;font-size:0.75rem;font-weight:700;border-radius:8px;border:1px solid #86efac;background:#ecfdf5;color:#0a6e2c;cursor:pointer;"
+              >
+                🏠 Tableau de bord
+              </button>`
+            : ''
+        }
+      </div>
+      <span style="font-size:0.75rem;font-weight:700;color:#475569;">
+        ${escapeHtml(routeTitle || routeId)}
+      </span>
+    `;
+
+    bar.querySelector('#emm-global-back-btn')?.addEventListener('click', () => {
+      if (isDashboard) {
+        this.navigate('dashboard', {}, { fromBack: true });
+        return;
+      }
+      this.goBack();
+    });
+
+    bar.querySelector('#emm-global-home-btn')?.addEventListener('click', () => {
+      writeNavStack([{ routeId: 'dashboard', params: {}, substate: {} }]);
+      this.navigate('dashboard', {}, { fromBack: true });
+    });
+
+    container.prepend(bar);
+  }
+
+  async goBack() {
+    const handledInside = this.stepBackInsideView();
+    if (handledInside) return;
+
+    const currentRoute = store.getState()?.currentRoute || DEFAULT_AUTHENTICATED_ROUTE;
+    if (currentRoute === 'dashboard') return;
+
+    const stack = readNavStack();
+    if (stack.length > 0 && stack[stack.length - 1].routeId === currentRoute) {
+      stack.pop();
+    }
+
+    while (stack.length > 0 && stack[stack.length - 1].routeId === currentRoute) {
+      stack.pop();
+    }
+
+    writeNavStack(stack);
+
+    const prevEntry = stack[stack.length - 1];
+    if (prevEntry && prevEntry.routeId) {
+      await this.navigate(prevEntry.routeId, prevEntry.params || {}, {
+        fromBack: true,
+        restoreSubstate: prevEntry.substate || null
+      });
+      return;
+    }
+
+    const fallbackRoute = store.getState()?.user ? 'dashboard' : DEFAULT_GUEST_ROUTE;
+    await this.navigate(fallbackRoute, {}, { fromBack: true });
   }
 
   register(routeId, handler) {
@@ -171,7 +391,7 @@ class Router {
     return document.querySelector(this.containerSelector);
   }
 
-  async navigate(routeId, params = {}) {
+  async navigate(routeId, params = {}, navOptions = {}) {
     const { user } = store.getState();
     let targetId = ROUTES[routeId]
       ? routeId
@@ -189,7 +409,27 @@ class Router {
       routeConfig = ROUTES[targetId];
     }
 
+    const prevRoute = store.getState()?.currentRoute;
     store.setState({ currentRoute: targetId });
+
+    // Mise à jour de la pile d'historique jusqu'au tableau de bord
+    if (targetId === 'login') {
+      writeNavStack([]);
+    } else if (!navOptions.fromBack) {
+      const stack = readNavStack();
+      if (targetId === 'dashboard') {
+        writeNavStack([{ routeId: 'dashboard', params: {}, substate: {} }]);
+      } else {
+        if (stack.length === 0 && user) {
+          stack.push({ routeId: 'dashboard', params: {}, substate: {} });
+        }
+        const top = stack[stack.length - 1];
+        if (!top || top.routeId !== targetId) {
+          stack.push({ routeId: targetId, params: params || {}, substate: {} });
+          writeNavStack(stack);
+        }
+      }
+    }
 
     const container = this.getContainer();
     if (!container) return;
@@ -202,16 +442,29 @@ class Router {
           <p>Module en cours de préparation (${targetId}).</p>
         </div>
       `;
+      this._ensureGlobalBackBar(container, targetId, routeConfig?.title);
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
       return;
     }
 
     try {
-      await handler(container, params, { route: routeConfig, user });
+      await handler(container, params, {
+        route: routeConfig,
+        user,
+        fromBack: Boolean(navOptions.fromBack),
+        restoreSubstate: navOptions.restoreSubstate || null
+      });
+      this._ensureGlobalBackBar(container, targetId, routeConfig?.title);
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
       window.dispatchEvent(
         new CustomEvent('emm:route-changed', {
-          detail: { routeId: targetId, route: routeConfig, params }
+          detail: {
+            routeId: targetId,
+            prevRoute,
+            route: routeConfig,
+            params,
+            fromBack: Boolean(navOptions.fromBack)
+          }
         })
       );
     } catch (err) {
@@ -222,6 +475,7 @@ class Router {
           <p>Impossible de charger la vue demandée pour le moment.</p>
         </div>
       `;
+      this._ensureGlobalBackBar(container, targetId, routeConfig?.title);
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
     }
   }
