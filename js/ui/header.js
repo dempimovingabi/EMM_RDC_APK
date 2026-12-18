@@ -1,10 +1,11 @@
 // js/ui/header.js
-// En-tête applicatif, Luminosité, Sélecteur de Province & Menu Hamburger — EMM RD CONGO
+// En-tête applicatif, Gestes Hamburger, Luminosité, Sécurité & Rapports — EMM RD CONGO
 
 import { store } from '../core/store.js';
 import { router } from '../core/router.js';
 import { PROVINCES_RDC } from '../config/constants.js';
 import { ROUTES } from '../config/routes.js';
+import { changeUserPassword } from '../modules/auth/login.view.js';
 import {
   PRINTABLE_MODULES_LIST,
   renderPrintStyleControls,
@@ -58,6 +59,7 @@ export function initHeader(logoutUserFn = null) {
   if (!headerEl) return;
 
   let drawerOpen = false;
+  let changePwdOpen = false;
   let selectedReportModule = 'depouillement';
   let drawerPrintSize = 12;
   let drawerPrintFont = '12';
@@ -79,12 +81,14 @@ export function initHeader(logoutUserFn = null) {
     const user = state.user || null;
     const currentRoute = state.currentRoute || 'dashboard';
     const isDark = Boolean(state.darkMode);
+    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
     if (!user || currentRoute === 'login') {
       headerEl.classList.add('hidden');
       headerEl.style.display = 'none';
       headerEl.innerHTML = '';
       drawerOpen = false;
+      changePwdOpen = false;
       return;
     }
 
@@ -153,8 +157,15 @@ export function initHeader(logoutUserFn = null) {
             ☰
           </button>
           <div style="min-width:0;">
-            <div style="font-size:0.88rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${escapeHtml(routeTitle)}
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:0.88rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${escapeHtml(routeTitle)}
+              </span>
+              <span style="font-size:0.65rem;padding:1px 6px;border-radius:999px;background:${
+                isOnline ? 'rgba(255,255,255,0.22)' : 'rgba(220,38,38,0.85)'
+              };font-weight:700;">
+                ${isOnline ? 'En ligne' : 'Hors ligne'}
+              </span>
             </div>
             <div style="font-size:0.72rem;opacity:0.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
               ${escapeHtml(user.email || 'Membre')} • ${escapeHtml(user.role || 'Utilisateur')}
@@ -167,7 +178,7 @@ export function initHeader(logoutUserFn = null) {
             type="button"
             id="emm-brightness-btn"
             aria-label="Basculer la luminosité / thème"
-            title="${isDark ? 'Passer en mode clair (Luminosité normale)' : 'Passer en mode sombre / luminosité douce'}"
+            title="${isDark ? 'Passer en mode clair' : 'Passer en mode sombre'}"
             style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;border:1px solid rgba(255,255,255,0.55);background:rgba(255,255,255,0.16);color:#ffffff;font-size:1rem;cursor:pointer;flex-shrink:0;"
           >
             ${isDark ? '☀️' : '🌙'}
@@ -191,13 +202,13 @@ export function initHeader(logoutUserFn = null) {
           >
             <aside
               id="emm-drawer-panel"
-              style="width:295px;max-width:88vw;height:100%;background:#ffffff;color:#0f172a;padding:16px 14px;overflow-y:auto;box-shadow:4px 0 20px rgba(0,0,0,0.25);display:flex;flex-direction:column;justify-content:space-between;"
+              style="width:295px;max-width:88vw;height:100%;background:#ffffff;color:#0f172a;padding:16px 14px;overflow-y:auto;box-shadow:4px 0 20px rgba(0,0,0,0.25);display:flex;flex-direction:column;justify-content:space-between;transition:transform 0.18s ease;"
             >
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #e2e8f0;">
                   <div>
                     <div style="font-size:0.92rem;font-weight:800;color:#0a6e2c;">EMM RD CONGO</div>
-                    <div style="font-size:0.74rem;color:#475569;">${escapeHtml(activeProvince)}</div>
+                    <div style="font-size:0.72rem;color:#475569;">${escapeHtml(activeProvince)} • Glisser ← pour fermer</div>
                   </div>
                   <div style="display:flex;align-items:center;gap:6px;">
                     <button
@@ -223,7 +234,7 @@ export function initHeader(logoutUserFn = null) {
                   ${navLinksHtml}
                 </div>
 
-                <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;">
+                <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;margin-bottom:12px;">
                   <div style="font-size:0.8rem;font-weight:800;color:#0a6e2c;margin-bottom:6px;">
                     🖨️ Raccourci Impression par Module
                   </div>
@@ -284,7 +295,29 @@ export function initHeader(logoutUserFn = null) {
                 </div>
               </div>
 
-              <div style="padding-top:12px;margin-top:14px;border-top:1px solid #e2e8f0;">
+              <div style="padding-top:12px;margin-top:8px;border-top:1px solid #e2e8f0;">
+                <button
+                  type="button"
+                  id="emm-drawer-change-pwd"
+                  style="width:100%;padding:8px 12px;margin-bottom:6px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-weight:700;font-size:0.8rem;cursor:pointer;"
+                >
+                  🔒 Changer mot de passe
+                </button>
+                ${
+                  changePwdOpen
+                    ? `
+                    <form id="emm-drawer-cp-form" style="padding:8px;margin-bottom:8px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;">
+                      <input id="dcp-current" type="password" required placeholder="Mot de passe actuel" style="width:100%;padding:6px 8px;margin-bottom:6px;border-radius:6px;border:1px solid #94a3b8;font-size:0.78rem;" />
+                      <input id="dcp-new" type="password" required minlength="6" placeholder="Nouveau mot de passe (6+)" style="width:100%;padding:6px 8px;margin-bottom:6px;border-radius:6px;border:1px solid #94a3b8;font-size:0.78rem;" />
+                      <input id="dcp-confirm" type="password" required minlength="6" placeholder="Confirmer" style="width:100%;padding:6px 8px;margin-bottom:6px;border-radius:6px;border:1px solid #94a3b8;font-size:0.78rem;" />
+                      <div id="dcp-msg" style="font-size:0.74rem;font-weight:700;margin-bottom:6px;color:#0a6e2c;"></div>
+                      <button type="submit" class="btn-primary" style="width:100%;padding:7px;font-size:0.78rem;cursor:pointer;">
+                        Valider le changement
+                      </button>
+                    </form>
+                  `
+                    : ''
+                }
                 <button
                   type="button"
                   id="emm-drawer-logout"
@@ -300,6 +333,53 @@ export function initHeader(logoutUserFn = null) {
       }
     `;
 
+    // Glisser vers la gauche sur le tiroir pour le fermer
+    const drawerPanel = headerEl.querySelector('#emm-drawer-panel');
+    if (drawerPanel) {
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let currentDeltaX = 0;
+
+      drawerPanel.addEventListener(
+        'touchstart',
+        (e) => {
+          const t = e.touches?.[0];
+          if (!t) return;
+          touchStartX = t.clientX;
+          touchStartY = t.clientY;
+          currentDeltaX = 0;
+          drawerPanel.style.transition = 'none';
+        },
+        { passive: true }
+      );
+
+      drawerPanel.addEventListener(
+        'touchmove',
+        (e) => {
+          const t = e.touches?.[0];
+          if (!t) return;
+          const dx = t.clientX - touchStartX;
+          const dy = t.clientY - touchStartY;
+          if (dx < 0 && Math.abs(dx) > Math.abs(dy)) {
+            currentDeltaX = dx;
+            drawerPanel.style.transform = `translateX(${dx}px)`;
+          }
+        },
+        { passive: true }
+      );
+
+      drawerPanel.addEventListener('touchend', () => {
+        drawerPanel.style.transition = 'transform 0.18s ease';
+        if (currentDeltaX < -70) {
+          drawerOpen = false;
+          changePwdOpen = false;
+          paint();
+        } else {
+          drawerPanel.style.transform = 'translateX(0)';
+        }
+      });
+    }
+
     const toggleBrightness = () => {
       const currentDark = Boolean(store.getState()?.darkMode);
       applyBrightness(!currentDark);
@@ -310,17 +390,20 @@ export function initHeader(logoutUserFn = null) {
 
     headerEl.querySelector('#emm-hamburger-btn')?.addEventListener('click', () => {
       drawerOpen = !drawerOpen;
+      if (!drawerOpen) changePwdOpen = false;
       paint();
     });
 
     headerEl.querySelector('#emm-drawer-close')?.addEventListener('click', () => {
       drawerOpen = false;
+      changePwdOpen = false;
       paint();
     });
 
     headerEl.querySelector('#emm-drawer-backdrop')?.addEventListener('click', (e) => {
       if (e.target && e.target.id === 'emm-drawer-backdrop') {
         drawerOpen = false;
+        changePwdOpen = false;
         paint();
       }
     });
@@ -338,6 +421,7 @@ export function initHeader(logoutUserFn = null) {
       btn.addEventListener('click', () => {
         const targetRoute = btn.dataset.route;
         drawerOpen = false;
+        changePwdOpen = false;
         paint();
         if (targetRoute) {
           router.navigate(targetRoute);
@@ -385,8 +469,54 @@ export function initHeader(logoutUserFn = null) {
       downloadAllAppReportsWord({ fontSize: drawerPrintSize, fontFamily: drawerPrintFont });
     });
 
+    headerEl.querySelector('#emm-drawer-change-pwd')?.addEventListener('click', () => {
+      changePwdOpen = !changePwdOpen;
+      paint();
+    });
+
+    headerEl.querySelector('#emm-drawer-cp-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const currentPassword = headerEl.querySelector('#dcp-current')?.value || '';
+      const newPassword = headerEl.querySelector('#dcp-new')?.value || '';
+      const confirmPassword = headerEl.querySelector('#dcp-confirm')?.value || '';
+      const msgEl = headerEl.querySelector('#dcp-msg');
+
+      if (newPassword.length < 6) {
+        if (msgEl) {
+          msgEl.style.color = '#b91c1c';
+          msgEl.textContent = 'Minimum 6 caractères.';
+        }
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        if (msgEl) {
+          msgEl.style.color = '#b91c1c';
+          msgEl.textContent = 'Les mots de passe ne correspondent pas.';
+        }
+        return;
+      }
+
+      try {
+        await changeUserPassword({ currentPassword, newPassword });
+        if (msgEl) {
+          msgEl.style.color = '#0a6e2c';
+          msgEl.textContent = 'Mot de passe mis à jour !';
+        }
+        setTimeout(() => {
+          changePwdOpen = false;
+          paint();
+        }, 1200);
+      } catch (err) {
+        if (msgEl) {
+          msgEl.style.color = '#b91c1c';
+          msgEl.textContent = `Erreur : ${err?.code || err?.message || 'échec'}`;
+        }
+      }
+    });
+
     headerEl.querySelector('#emm-drawer-logout')?.addEventListener('click', async () => {
       drawerOpen = false;
+      changePwdOpen = false;
       paint();
       if (typeof logoutUserFn === 'function') {
         await logoutUserFn();
@@ -397,11 +527,54 @@ export function initHeader(logoutUserFn = null) {
     });
   };
 
+  // Glisser vers la droite depuis le bord gauche de l'écran pour ouvrir le tiroir
+  if (!document.__emmSwipeOpenBound) {
+    document.__emmSwipeOpenBound = true;
+    let edgeStartX = 0;
+    let edgeStartY = 0;
+    let trackingEdge = false;
+
+    document.addEventListener(
+      'touchstart',
+      (e) => {
+        const state = store.getState() || {};
+        if (!state.user || state.currentRoute === 'login' || drawerOpen) return;
+        const t = e.touches?.[0];
+        if (!t) return;
+        if (t.clientX <= 28) {
+          edgeStartX = t.clientX;
+          edgeStartY = t.clientY;
+          trackingEdge = true;
+        }
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      'touchend',
+      (e) => {
+        if (!trackingEdge) return;
+        trackingEdge = false;
+        const t = e.changedTouches?.[0];
+        if (!t) return;
+        const dx = t.clientX - edgeStartX;
+        const dy = Math.abs(t.clientY - edgeStartY);
+        if (dx > 70 && dy < 60) {
+          drawerOpen = true;
+          paint();
+        }
+      },
+      { passive: true }
+    );
+  }
+
   paint();
   if (typeof store.subscribe === 'function') {
     store.subscribe(paint);
   }
   window.addEventListener('emm:route-changed', paint);
+  window.addEventListener('online', paint);
+  window.addEventListener('offline', paint);
 }
 
 export const renderHeader = initHeader;
