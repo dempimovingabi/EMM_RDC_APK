@@ -10,7 +10,9 @@ export function compareAlphaFr(a, b) {
 
 export function sortByCandidateAlpha(list = []) {
   return [...(Array.isArray(list) ? list : [])].sort((x, y) => {
-    const byName = compareAlphaFr(x?.donateur ?? x?.candidat ?? x?.nom ?? '', y?.donateur ?? y?.candidat ?? y?.nom ?? '');
+    const nameX = x?.donateur ?? x?.candidat ?? x?.nom ?? '';
+    const nameY = y?.donateur ?? y?.candidat ?? y?.nom ?? '';
+    const byName = compareAlphaFr(nameX, nameY);
     if (byName !== 0) return byName;
     return compareAlphaFr(x?.devise ?? '', y?.devise ?? '');
   });
