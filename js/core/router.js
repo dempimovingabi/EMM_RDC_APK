@@ -1,5 +1,5 @@
 // js/core/router.js
-// Gestionnaire de navigation SPA avec barre Retour persistante (module / dossier / sous-dossier -> tableau de bord) — EMM RD CONGO
+// Gestionnaire de navigation SPA avec barre Retour persistante, popstate & mise à jour SW — EMM RD CONGO
 
 import { ROUTES, DEFAULT_AUTHENTICATED_ROUTE, DEFAULT_GUEST_ROUTE } from '../config/routes.js';
 import { canAccessRoute } from './permissions.js';
@@ -24,7 +24,9 @@ function escapeHtml(str) {
 
 function readNavStack() {
   try {
-    const raw = sessionStorage.getItem(NAVIGATION_STACK_KEY) || localStorage.getItem(NAVIGATION_STACK_KEY);
+    const raw =
+      sessionStorage.getItem(NAVIGATION_STACK_KEY) ||
+      localStorage.getItem(NAVIGATION_STACK_KEY);
     const arr = raw ? JSON.parse(raw) : [];
     return Array.isArray(arr) ? arr : [];
   } catch (_) {
@@ -179,9 +181,10 @@ class Router {
     this.handlers = new Map();
     this.containerSelector = '#app-main';
     this.fallbackHandler = null;
-    this._internalViewSteps = [];
     this._lastViewFingerprint = '';
     this._observer = null;
+    this._swRegistration = null;
+    this._swUpdateAvailable = false;
     this._initPersistentUi();
   }
 
@@ -192,6 +195,9 @@ class Router {
       this._renderPersistentBackBar();
       this._watchMainContainer();
       this._bindGlobalBackInterception();
+      this._bindPopstate();
+      this._bindServiceWorkerUpdates();
+
       if (typeof store.subscribe === 'function' && !this._storeSubscribed) {
         this._storeSubscribed = true;
         store.subscribe(() => this._renderPersistentBackBar());
@@ -205,6 +211,45 @@ class Router {
     }
   }
 
+  _bindPopstate() {
+    if (typeof window === 'undefined' || window.__emmPopstateBound) return;
+    window.__emmPopstateBound = true;
+
+    window.addEventListener('popstate', (e) => {
+      const state = store.getState() || {};
+      if (!state.user || state.currentRoute === 'login') return;
+      if (state.currentRoute !== 'dashboard') {
+        e.preventDefault?.();
+        this.goBack();
+      }
+    });
+  }
+
+  _bindServiceWorkerUpdates() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (window.__emmSwUpdateBound) return;
+    window.__emmSwUpdateBound = true;
+
+    navigator.serviceWorker
+      .getRegistration?.()
+      .then((reg) => {
+        if (!reg) return;
+        this._swRegistration = reg;
+        reg.update?.().catch(() => {});
+        reg.addEventListener?.('updatefound', () => {
+          const worker = reg.installing;
+          worker?.addEventListener?.('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              this._swUpdateAvailable = true;
+              this._renderPersistentBackBar();
+              window.dispatchEvent(new CustomEvent('emm:sw-update-ready', { detail: { reg } }));
+            }
+          });
+        });
+      })
+      .catch(() => {});
+  }
+
   _watchMainContainer() {
     const mainEl = this.getContainer();
     if (!mainEl || this._observer) return;
@@ -213,7 +258,9 @@ class Router {
       const currentRoute = store.getState()?.currentRoute;
       if (!currentRoute || currentRoute === 'login') return;
 
-      const activeTabEl = mainEl.querySelector('.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]');
+      const activeTabEl = mainEl.querySelector(
+        '.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]'
+      );
       const subHeading = mainEl.querySelector('h3, h4')?.textContent?.trim() || '';
       const activeTabText = activeTabEl?.textContent?.trim() || '';
       const fp = `${currentRoute}::${activeTabText}::${subHeading}`;
@@ -265,12 +312,10 @@ class Router {
     );
   }
 
-  // Remonte d'un sous-dossier / dossier / onglet interne avant de quitter le module
   stepBackInsideView() {
     const container = this.getContainer();
     if (!container) return false;
 
-    // 1. Fermer une modale ou un tiroir de dossier/sous-dossier ouvert
     const openModalClose = container.querySelector(
       '.modal-close, .close-modal, [data-dismiss="modal"], .btn-close-folder, .btn-back-subfolder'
     );
@@ -280,7 +325,6 @@ class Router {
       return true;
     }
 
-    // 2. Si un onglet secondaire / dossier / sous-dossier est actif, revenir au précédent
     const tabsBar = container.querySelector('.tabs-bar');
     if (tabsBar) {
       const tabs = Array.from(tabsBar.querySelectorAll('.tab-btn, [role="tab"]'));
@@ -300,7 +344,9 @@ class Router {
   _getSubstateSnapshot() {
     const container = this.getContainer();
     if (!container) return {};
-    const activeTabBtn = container.querySelector('.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]');
+    const activeTabBtn = container.querySelector(
+      '.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]'
+    );
     const activeTab =
       activeTabBtn?.dataset?.dtab ||
       activeTabBtn?.dataset?.tab ||
@@ -356,10 +402,28 @@ class Router {
     const isDashboard = routeId === 'dashboard';
 
     const mainEl = this.getContainer();
-    const activeTabBtn = mainEl?.querySelector('.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]');
+    const activeTabBtn = mainEl?.querySelector(
+      '.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]'
+    );
     const subLabel = activeTabBtn?.textContent?.trim() || '';
 
     host.innerHTML = `
+      ${
+        this._swUpdateAvailable
+          ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;padding:8px 12px;border-radius:10px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:0.78rem;font-weight:700;">
+            <span>🔄 Nouvelle version disponible pour EMM RD CONGO.</span>
+            <button
+              type="button"
+              id="emm-sw-reload-btn"
+              style="padding:4px 10px;border-radius:6px;border:none;background:#0a6e2c;color:#ffffff;font-weight:700;cursor:pointer;"
+            >
+              Mettre à jour
+            </button>
+          </div>
+        `
+          : ''
+      }
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 8px;padding:7px 10px;border-radius:10px;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 1px 3px rgba(0,0,0,0.06);">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <button
@@ -396,6 +460,14 @@ class Router {
         </div>
       </div>
     `;
+
+    host.querySelector('#emm-sw-reload-btn')?.addEventListener('click', () => {
+      const waiting = this._swRegistration?.waiting;
+      if (waiting) {
+        waiting.postMessage?.({ type: 'SKIP_WAITING' });
+      }
+      window.location.reload();
+    });
 
     host.querySelector('#emm-global-back-btn')?.addEventListener('click', () => {
       this.goBack();
