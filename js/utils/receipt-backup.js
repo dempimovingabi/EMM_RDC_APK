@@ -92,7 +92,6 @@ export async function importFullAppBackupJson(file) {
 
   let restoredCount = 0;
 
-  // Fusion sécurisée des séances de dépouillement
   if (typeof data.emm_depouillement_seances_v3 === 'string') {
     const incoming = JSON.parse(data.emm_depouillement_seances_v3 || '[]');
     const existing = JSON.parse(localStorage.getItem('emm_depouillement_seances_v3') || '[]');
@@ -103,7 +102,6 @@ export async function importFullAppBackupJson(file) {
     restoredCount += 1;
   }
 
-  // Fusion sécurisée des archives
   if (typeof data.emm_archives_v1 === 'string') {
     const incoming = JSON.parse(data.emm_archives_v1 || '[]');
     const existing = JSON.parse(localStorage.getItem('emm_archives_v1') || '[]');
@@ -114,7 +112,6 @@ export async function importFullAppBackupJson(file) {
     restoredCount += 1;
   }
 
-  // Restauration des compteurs de reçus (en gardant le plus grand numéro)
   if (typeof data[RECEIPT_COUNTER_KEY] === 'string') {
     const incoming = JSON.parse(data[RECEIPT_COUNTER_KEY] || '{}');
     const current = readCounters();
