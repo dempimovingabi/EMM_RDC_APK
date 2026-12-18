@@ -1,7 +1,9 @@
 // js/utils/receipt-backup.js
-// Numérotation automatique des reçus & Sauvegarde/Restauration JSON — EMM RD CONGO
+// Numérotation automatique des reçus, historique & Sauvegarde/Restauration JSON — EMM RD CONGO
 
 const RECEIPT_COUNTER_KEY = 'emm_receipt_counter_v1';
+const RECEIPT_HISTORY_KEY = 'emm_receipt_history_v1';
+
 const BACKUP_KEYS = [
   'emm_depouillement_seances_v3',
   'emm_archives_v1',
@@ -9,13 +11,31 @@ const BACKUP_KEYS = [
   'emm_active_province',
   'emm_dark_mode',
   'emm_state',
-  RECEIPT_COUNTER_KEY
+  RECEIPT_COUNTER_KEY,
+  RECEIPT_HISTORY_KEY
 ];
+
+function safeJsonParse(raw, fallback) {
+  if (!raw || typeof raw !== 'string') return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function getProvinceCode(province = 'KASAÏ-CENTRAL') {
+  const cleaned = String(province || 'RDC')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z]/g, '')
+    .toUpperCase();
+  return (cleaned || 'RDC').slice(0, 3).padEnd(3, 'X');
+}
 
 function readCounters() {
   try {
-    const raw = localStorage.getItem(RECEIPT_COUNTER_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
+    const parsed = safeJsonParse(localStorage.getItem(RECEIPT_COUNTER_KEY), {});
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch (_) {
     return {};
@@ -28,36 +48,97 @@ function writeCounters(counters) {
   } catch (_) {}
 }
 
-export function peekNextReceiptNumber(province = 'KASAÏ-CENTRAL', year = new Date().getFullYear()) {
-  const provCode =
-    String(province || 'RDC')
-      .replace(/[^A-Za-z]/g, '')
-      .slice(0, 3)
-      .toUpperCase() || 'RDC';
-  const key = `${year}_${provCode}`;
-  const counters = readCounters();
-  const nextSeq = (Number(counters[key]) || 0) + 1;
-  return `EMM-${provCode}-${year}-${String(nextSeq).padStart(4, '0')}`;
+function readReceiptHistory() {
+  try {
+    const parsed = safeJsonParse(localStorage.getItem(RECEIPT_HISTORY_KEY), []);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
 }
 
-export function generateNextReceiptNumber(province = 'KASAÏ-CENTRAL', year = new Date().getFullYear()) {
-  const provCode =
-    String(province || 'RDC')
-      .replace(/[^A-Za-z]/g, '')
-      .slice(0, 3)
-      .toUpperCase() || 'RDC';
-  const key = `${year}_${provCode}`;
+function writeReceiptHistory(history) {
+  try {
+    localStorage.setItem(RECEIPT_HISTORY_KEY, JSON.stringify(history.slice(0, 1000)));
+  } catch (_) {}
+}
+
+export function buildReceiptKey(province = 'KASAÏ-CENTRAL', year = new Date().getFullYear()) {
+  const safeYear = Number(year) || new Date().getFullYear();
+  return `${safeYear}_${getProvinceCode(province)}`;
+}
+
+export function peekNextReceiptNumber(province = 'KASAÏ-CENTRAL', year = new Date().getFullYear()) {
+  const safeYear = Number(year) || new Date().getFullYear();
+  const provCode = getProvinceCode(province);
+  const key = buildReceiptKey(province, safeYear);
+  const counters = readCounters();
+  const nextSeq = (Number(counters[key]) || 0) + 1;
+  return `EMM-${provCode}-${safeYear}-${String(nextSeq).padStart(4, '0')}`;
+}
+
+export function generateNextReceiptNumber(
+  province = 'KASAÏ-CENTRAL',
+  year = new Date().getFullYear(),
+  meta = {}
+) {
+  const safeYear = Number(year) || new Date().getFullYear();
+  const provCode = getProvinceCode(province);
+  const key = buildReceiptKey(province, safeYear);
   const counters = readCounters();
   const nextSeq = (Number(counters[key]) || 0) + 1;
   counters[key] = nextSeq;
   writeCounters(counters);
-  return `EMM-${provCode}-${year}-${String(nextSeq).padStart(4, '0')}`;
+
+  const receiptNumber = `EMM-${provCode}-${safeYear}-${String(nextSeq).padStart(4, '0')}`;
+
+  const history = readReceiptHistory();
+  history.unshift({
+    id: `rcpt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    receiptNumber,
+    province: String(province || 'KASAÏ-CENTRAL'),
+    year: safeYear,
+    sequence: nextSeq,
+    module: String(meta?.module || 'general'),
+    referenceId: String(meta?.referenceId || ''),
+    label: String(meta?.label || ''),
+    createdAt: new Date().toISOString()
+  });
+  writeReceiptHistory(history);
+
+  return receiptNumber;
+}
+
+export function getReceiptHistory(filters = {}) {
+  const list = readReceiptHistory();
+  return list.filter((item) => {
+    if (filters.province && String(item.province) !== String(filters.province)) return false;
+    if (filters.year && Number(item.year) !== Number(filters.year)) return false;
+    if (filters.module && String(item.module) !== String(filters.module)) return false;
+    return true;
+  });
+}
+
+export function attachReceiptToRecord(record = {}, province = 'KASAÏ-CENTRAL', meta = {}) {
+  if (record && typeof record.receiptNumber === 'string' && record.receiptNumber.trim()) {
+    return record;
+  }
+  const year = Number(record?.annee) || new Date().getFullYear();
+  const receiptNumber = generateNextReceiptNumber(province, year, {
+    ...meta,
+    referenceId: record?.id || meta?.referenceId || ''
+  });
+  return {
+    ...record,
+    receiptNumber,
+    receiptGeneratedAt: new Date().toISOString()
+  };
 }
 
 export function exportFullAppBackupJson() {
   const payload = {
     app: 'EMM RD CONGO',
-    version: '1.0',
+    version: '1.1',
     exportedAt: new Date().toISOString(),
     data: {}
   };
@@ -90,11 +171,15 @@ export async function importFullAppBackupJson(file) {
   const parsed = JSON.parse(text);
   const data = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
 
+  if (!data || typeof data !== 'object') {
+    throw new Error('Format de sauvegarde JSON invalide.');
+  }
+
   let restoredCount = 0;
 
   if (typeof data.emm_depouillement_seances_v3 === 'string') {
-    const incoming = JSON.parse(data.emm_depouillement_seances_v3 || '[]');
-    const existing = JSON.parse(localStorage.getItem('emm_depouillement_seances_v3') || '[]');
+    const incoming = safeJsonParse(data.emm_depouillement_seances_v3, []);
+    const existing = safeJsonParse(localStorage.getItem('emm_depouillement_seances_v3'), []);
     const map = new Map();
     (Array.isArray(existing) ? existing : []).forEach((s) => s?.id && map.set(String(s.id), s));
     (Array.isArray(incoming) ? incoming : []).forEach((s) => s?.id && map.set(String(s.id), s));
@@ -103,8 +188,8 @@ export async function importFullAppBackupJson(file) {
   }
 
   if (typeof data.emm_archives_v1 === 'string') {
-    const incoming = JSON.parse(data.emm_archives_v1 || '[]');
-    const existing = JSON.parse(localStorage.getItem('emm_archives_v1') || '[]');
+    const incoming = safeJsonParse(data.emm_archives_v1, []);
+    const existing = safeJsonParse(localStorage.getItem('emm_archives_v1'), []);
     const map = new Map();
     (Array.isArray(existing) ? existing : []).forEach((a) => a?.id && map.set(String(a.id), a));
     (Array.isArray(incoming) ? incoming : []).forEach((a) => a?.id && map.set(String(a.id), a));
@@ -113,12 +198,24 @@ export async function importFullAppBackupJson(file) {
   }
 
   if (typeof data[RECEIPT_COUNTER_KEY] === 'string') {
-    const incoming = JSON.parse(data[RECEIPT_COUNTER_KEY] || '{}');
+    const incoming = safeJsonParse(data[RECEIPT_COUNTER_KEY], {});
     const current = readCounters();
     Object.keys(incoming || {}).forEach((k) => {
       current[k] = Math.max(Number(current[k]) || 0, Number(incoming[k]) || 0);
     });
     writeCounters(current);
+    restoredCount += 1;
+  }
+
+  if (typeof data[RECEIPT_HISTORY_KEY] === 'string') {
+    const incoming = safeJsonParse(data[RECEIPT_HISTORY_KEY], []);
+    const current = readReceiptHistory();
+    const map = new Map();
+    current.forEach((r) => r?.receiptNumber && map.set(String(r.receiptNumber), r));
+    (Array.isArray(incoming) ? incoming : []).forEach(
+      (r) => r?.receiptNumber && map.set(String(r.receiptNumber), r)
+    );
+    writeReceiptHistory(Array.from(map.values()));
     restoredCount += 1;
   }
 
