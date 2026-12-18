@@ -33,7 +33,12 @@ export async function changeUserPassword({ currentPassword, newPassword }) {
     throw new Error('Fonction de changement de mot de passe indisponible dans auth.controller.js.');
   }
 
-  if (currentPassword && user.email && fbAuthMod.EmailAuthProvider && fbAuthMod.reauthenticateWithCredential) {
+  if (
+    currentPassword &&
+    user.email &&
+    fbAuthMod.EmailAuthProvider &&
+    fbAuthMod.reauthenticateWithCredential
+  ) {
     const cred = fbAuthMod.EmailAuthProvider.credential(user.email, currentPassword);
     await fbAuthMod.reauthenticateWithCredential(user, cred);
   }
