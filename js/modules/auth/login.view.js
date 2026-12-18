@@ -2,7 +2,7 @@
 // Vue de connexion (LoginView) — EMM RD CONGO
 
 import { APP_CONFIG } from '../../config/constants.js';
-import { loginUser, resetPassword } from './auth.controller.js';
+import * as authCtrl from './auth.controller.js';
 import { router } from '../../core/router.js';
 import { DEFAULT_AUTHENTICATED_ROUTE } from '../../config/routes.js';
 import { showToast } from '../../ui/toast.js';
@@ -14,6 +14,36 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+export async function changeUserPassword({ currentPassword, newPassword }) {
+  if (typeof authCtrl.changePassword === 'function') {
+    return await authCtrl.changePassword(currentPassword, newPassword);
+  }
+  if (typeof authCtrl.updateUserPassword === 'function') {
+    return await authCtrl.updateUserPassword(currentPassword, newPassword);
+  }
+
+  const fbAuthMod = await import('firebase/auth').catch(() => null);
+  const fbAppMod = await import('../../services/firebase.service.js').catch(() => null);
+  const auth = fbAppMod?.auth || fbAuthMod?.getAuth?.();
+  const user = auth?.currentUser;
+
+  if (!user || !fbAuthMod) {
+    throw new Error('Fonction de changement de mot de passe indisponible dans auth.controller.js.');
+  }
+
+  if (currentPassword && user.email && fbAuthMod.EmailAuthProvider && fbAuthMod.reauthenticateWithCredential) {
+    const cred = fbAuthMod.EmailAuthProvider.credential(user.email, currentPassword);
+    await fbAuthMod.reauthenticateWithCredential(user, cred);
+  }
+
+  if (typeof fbAuthMod.updatePassword === 'function') {
+    await fbAuthMod.updatePassword(user, newPassword);
+    return true;
+  }
+
+  throw new Error('Impossible de mettre à jour le mot de passe.');
 }
 
 export async function renderLoginView(container) {
@@ -46,14 +76,26 @@ export async function renderLoginView(container) {
 
           <div class="form-group">
             <label for="login-password">Mot de passe</label>
-            <input
-              id="login-password"
-              name="password"
-              type="password"
-              required
-              autocomplete="current-password"
-              placeholder="••••••••"
-            />
+            <div style="position:relative;display:flex;align-items:center;">
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="••••••••"
+                style="width:100%;padding-right:44px;"
+              />
+              <button
+                type="button"
+                id="btn-toggle-password"
+                aria-label="Afficher ou masquer le mot de passe"
+                title="Afficher / masquer le mot de passe"
+                style="position:absolute;right:6px;background:transparent;border:none;font-size:1.05rem;cursor:pointer;padding:4px 6px;"
+              >
+                👁️
+              </button>
+            </div>
           </div>
 
           <div
@@ -68,17 +110,57 @@ export async function renderLoginView(container) {
           </button>
         </form>
 
-        <div class="login-actions">
+        <div class="login-actions" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;">
           <button type="button" id="btn-forgot-password" class="btn-link" style="cursor:pointer;">
-            Mot de passe oublié ?
+            🔑 Mot de passe oublié ?
           </button>
+          <button type="button" id="btn-open-change-password" class="btn-link" style="cursor:pointer;">
+            🔒 Changer mot de passe
+          </button>
+        </div>
+
+        <div
+          id="change-password-panel"
+          style="display:none;margin-top:12px;padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;"
+        >
+          <div style="font-size:0.84rem;font-weight:800;color:#0a6e2c;margin-bottom:8px;">
+            🔒 Changer le mot de passe (compte connecté)
+          </div>
+          <form id="change-password-form" class="form-stack">
+            <div class="form-group">
+              <label for="cp-current">Mot de passe actuel</label>
+              <input id="cp-current" type="password" required autocomplete="current-password" />
+            </div>
+            <div class="form-group">
+              <label for="cp-new">Nouveau mot de passe (min. 6 caractères)</label>
+              <input id="cp-new" type="password" required minlength="6" autocomplete="new-password" />
+            </div>
+            <div class="form-group">
+              <label for="cp-confirm">Confirmer le nouveau mot de passe</label>
+              <input id="cp-confirm" type="password" required minlength="6" autocomplete="new-password" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="submit" id="btn-cp-submit" class="btn-primary" style="flex:1;cursor:pointer;">
+                Enregistrer
+              </button>
+              <button type="button" id="btn-cp-cancel" class="btn-secondary" style="cursor:pointer;">
+                Annuler
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </section>
   `;
 
   const form = container.querySelector('#login-form');
+  const passwordInput = container.querySelector('#login-password');
+  const togglePwdBtn = container.querySelector('#btn-toggle-password');
   const forgotBtn = container.querySelector('#btn-forgot-password');
+  const openCpBtn = container.querySelector('#btn-open-change-password');
+  const cpPanel = container.querySelector('#change-password-panel');
+  const cpForm = container.querySelector('#change-password-form');
+  const cpCancelBtn = container.querySelector('#btn-cp-cancel');
   const submitBtn = container.querySelector('#btn-login-submit');
   const feedbackEl = container.querySelector('#login-feedback');
 
@@ -106,6 +188,64 @@ export async function renderLoginView(container) {
     }
   };
 
+  togglePwdBtn?.addEventListener('click', () => {
+    if (!passwordInput) return;
+    const isHidden = passwordInput.type === 'password';
+    passwordInput.type = isHidden ? 'text' : 'password';
+    togglePwdBtn.textContent = isHidden ? '🙈' : '👁️';
+  });
+
+  openCpBtn?.addEventListener('click', () => {
+    if (!cpPanel) return;
+    const show = cpPanel.style.display === 'none';
+    cpPanel.style.display = show ? 'block' : 'none';
+  });
+
+  cpCancelBtn?.addEventListener('click', () => {
+    if (cpPanel) cpPanel.style.display = 'none';
+    cpForm?.reset();
+  });
+
+  cpForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const currentPassword = String(container.querySelector('#cp-current')?.value || '');
+    const newPassword = String(container.querySelector('#cp-new')?.value || '');
+    const confirmPassword = String(container.querySelector('#cp-confirm')?.value || '');
+
+    if (newPassword.length < 6) {
+      setFeedback('Le nouveau mot de passe doit contenir au moins 6 caractères.', 'error');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFeedback('La confirmation du mot de passe ne correspond pas.', 'error');
+      return;
+    }
+
+    const cpSubmit = container.querySelector('#btn-cp-submit');
+    try {
+      if (cpSubmit) {
+        cpSubmit.disabled = true;
+        cpSubmit.textContent = 'Mise à jour...';
+      }
+      await changeUserPassword({ currentPassword, newPassword });
+      setFeedback('Mot de passe mis à jour avec succès.', 'success');
+      showToast('Mot de passe modifié avec succès.', 'success');
+      cpForm.reset();
+      if (cpPanel) cpPanel.style.display = 'none';
+    } catch (err) {
+      console.error('Erreur changement mot de passe :', err);
+      const code = err?.code || 'erreur';
+      const msg = `Impossible de changer le mot de passe [${code}] — connectez-vous d'abord si nécessaire.`;
+      setFeedback(msg, 'error');
+      showToast(msg, 'error');
+    } finally {
+      if (cpSubmit) {
+        cpSubmit.disabled = false;
+        cpSubmit.textContent = 'Enregistrer';
+      }
+    }
+  });
+
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = String(form.email?.value || '').trim();
@@ -124,7 +264,7 @@ export async function renderLoginView(container) {
       }
       setFeedback('Vérification de vos identifiants en cours...', 'info');
 
-      await loginUser(email, password);
+      await authCtrl.loginUser(email, password);
 
       setFeedback('Connexion réussie, redirection...', 'success');
       showToast('Connexion réussie', 'success');
@@ -154,7 +294,7 @@ export async function renderLoginView(container) {
     try {
       if (forgotBtn) forgotBtn.disabled = true;
       setFeedback('Envoi du lien de réinitialisation...', 'info');
-      await resetPassword(email);
+      await authCtrl.resetPassword(email);
       setFeedback('E-mail de réinitialisation envoyé. Vérifiez votre boîte mail.', 'success');
       showToast('E-mail de réinitialisation envoyé.', 'success');
     } catch (err) {
