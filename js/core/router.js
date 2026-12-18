@@ -1,5 +1,5 @@
 // js/core/router.js
-// Gestionnaire de navigation SPA avec barre Retour persistante, popstate & mise à jour SW — EMM RD CONGO
+// Gestionnaire de navigation SPA avec barre Retour persistante, recherche rapide, popstate & mise à jour SW — EMM RD CONGO
 
 import { ROUTES, DEFAULT_AUTHENTICATED_ROUTE, DEFAULT_GUEST_ROUTE } from '../config/routes.js';
 import { canAccessRoute } from './permissions.js';
@@ -10,6 +10,7 @@ import {
   renderPrintStyleControls,
   saveModuleReportSnapshot
 } from '../utils/report-export.js';
+import { searchModuleRecords } from '../utils/module-search.js';
 
 const NAVIGATION_STACK_KEY = 'emm_nav_history_stack_v1';
 
@@ -400,12 +401,22 @@ class Router {
     host.style.display = 'block';
     const routeTitle = ROUTES?.[routeId]?.title || routeId;
     const isDashboard = routeId === 'dashboard';
+    const activeSearchMode = host.dataset.searchMode || 'all';
 
     const mainEl = this.getContainer();
     const activeTabBtn = mainEl?.querySelector(
       '.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]'
     );
     const subLabel = activeTabBtn?.textContent?.trim() || '';
+
+    const modeBtnStyle = (mode) => {
+      const isAct = activeSearchMode === mode;
+      return `padding:4px 9px;border-radius:999px;border:1px solid ${
+        isAct ? '#0a6e2c' : '#cbd5e1'
+      };background:${isAct ? '#0a6e2c' : '#f1f5f9'};color:${
+        isAct ? '#ffffff' : '#0f172a'
+      };font-size:0.72rem;font-weight:700;cursor:pointer;`;
+    };
 
     host.innerHTML = `
       ${
@@ -424,39 +435,68 @@ class Router {
         `
           : ''
       }
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 8px;padding:7px 10px;border-radius:10px;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 1px 3px rgba(0,0,0,0.06);">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <button
-            type="button"
-            id="emm-global-back-btn"
-            data-emm-back-handled="1"
-            class="btn-secondary"
-            style="padding:6px 12px;font-size:0.8rem;font-weight:800;border-radius:8px;border:1px solid #0a6e2c;background:#ecfdf5;color:#0a6e2c;cursor:pointer;display:inline-flex;align-items:center;gap:5px;"
-          >
-            ⬅️ Retour
-          </button>
-          ${
-            !isDashboard
-              ? `<button
-                  type="button"
-                  id="emm-global-home-btn"
-                  data-emm-back-handled="1"
-                  style="padding:6px 10px;font-size:0.76rem;font-weight:700;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;"
-                >
-                  🏠 Tableau de bord
-                </button>`
-              : ''
-          }
-        </div>
-        <div style="text-align:right;min-width:0;">
-          <div style="font-size:0.78rem;font-weight:800;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            ${escapeHtml(routeTitle)}
+      <div style="margin:6px 0 8px;padding:7px 10px;border-radius:10px;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button
+              type="button"
+              id="emm-global-back-btn"
+              data-emm-back-handled="1"
+              class="btn-secondary"
+              style="padding:6px 12px;font-size:0.8rem;font-weight:800;border-radius:8px;border:1px solid #0a6e2c;background:#ecfdf5;color:#0a6e2c;cursor:pointer;display:inline-flex;align-items:center;gap:5px;"
+            >
+              ⬅️ Retour
+            </button>
+            ${
+              !isDashboard
+                ? `<button
+                    type="button"
+                    id="emm-global-home-btn"
+                    data-emm-back-handled="1"
+                    style="padding:6px 10px;font-size:0.76rem;font-weight:700;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;"
+                  >
+                    🏠 Tableau de bord
+                  </button>`
+                : ''
+            }
           </div>
-          ${
-            subLabel
-              ? `<div style="font-size:0.7rem;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(subLabel)}</div>`
-              : ''
-          }
+          <div style="text-align:right;min-width:0;">
+            <div style="font-size:0.78rem;font-weight:800;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${escapeHtml(routeTitle)}
+            </div>
+            ${
+              subLabel
+                ? `<div style="font-size:0.7rem;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(subLabel)}</div>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;">
+            <button type="button" data-smode="all" style="${modeBtnStyle('all')}">
+              🔍 Tout
+            </button>
+            <button type="button" data-smode="province" style="${modeBtnStyle('province')}">
+              🗺️ Par province
+            </button>
+            <button type="button" data-smode="entity" style="${modeBtnStyle('entity')}">
+              🏛️ Par entité
+            </button>
+            <button type="button" data-smode="candidate" style="${modeBtnStyle('candidate')}">
+              🙋 Par candidat
+            </button>
+          </div>
+          <input
+            id="emm-quick-search-input"
+            type="search"
+            placeholder="Raccourci : taper une province, une entité ou un candidat..."
+            style="width:100%;padding:7px 10px;border-radius:8px;border:1px solid #94a3b8;background:#f8fafc;color:#0f172a;font-size:0.8rem;"
+          />
+          <div
+            id="emm-quick-search-results"
+            style="display:none;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;max-height:210px;overflow-y:auto;"
+          ></div>
         </div>
       </div>
     `;
@@ -477,6 +517,86 @@ class Router {
       writeNavStack([{ routeId: 'dashboard', params: {}, substate: {} }]);
       this.navigate('dashboard', {}, { fromBack: true });
     });
+
+    const searchInput = host.querySelector('#emm-quick-search-input');
+    const searchResultsBox = host.querySelector('#emm-quick-search-results');
+
+    const runQuickSearch = () => {
+      if (!searchInput || !searchResultsBox) return;
+      const q = searchInput.value.trim();
+      const mode = host.dataset.searchMode || 'all';
+      const prov = state.activeProvince || '';
+
+      if (!q) {
+        searchResultsBox.style.display = 'none';
+        searchResultsBox.innerHTML = '';
+        return;
+      }
+
+      const matches = searchModuleRecords({
+        query: q,
+        mode,
+        province: mode === 'province' ? '' : ''
+      });
+
+      searchResultsBox.style.display = 'block';
+      if (matches.length === 0) {
+        searchResultsBox.innerHTML = `
+          <div style="padding:8px 10px;font-size:0.78rem;color:#475569;">
+            Aucun résultat pour « ${escapeHtml(q)} » (${escapeHtml(prov)}).
+          </div>
+        `;
+        return;
+      }
+
+      searchResultsBox.innerHTML = matches
+        .map(
+          (m, idx) => `
+          <button
+            type="button"
+            class="emm-search-hit"
+            data-route="${escapeHtml(m.routeId || routeId)}"
+            style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-bottom:${
+              idx < matches.length - 1 ? '1px solid #e2e8f0' : '0'
+            };background:#ffffff;color:#0f172a;cursor:pointer;"
+          >
+            <div style="font-size:0.8rem;font-weight:800;color:#0a6e2c;">
+              ${escapeHtml(m.candidate || m.entity || m.province)}
+            </div>
+            <div style="font-size:0.73rem;color:#334155;">
+              Province : <strong>${escapeHtml(m.province)}</strong> • Entité : <strong>${escapeHtml(m.entity || '—')}</strong>
+            </div>
+            <div style="font-size:0.71rem;color:#64748b;">${escapeHtml(m.detail || '')}</div>
+          </button>
+        `
+        )
+        .join('');
+
+      searchResultsBox.querySelectorAll('.emm-search-hit').forEach((hitBtn) => {
+        hitBtn.addEventListener('click', () => {
+          const targetRoute = hitBtn.dataset.route;
+          searchResultsBox.style.display = 'none';
+          if (targetRoute && targetRoute !== routeId) {
+            this.navigate(targetRoute);
+          }
+        });
+      });
+    };
+
+    host.querySelectorAll('[data-smode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        host.dataset.searchMode = btn.dataset.smode;
+        host.querySelectorAll('[data-smode]').forEach((b) => {
+          const active = b.dataset.smode === host.dataset.searchMode;
+          b.style.background = active ? '#0a6e2c' : '#f1f5f9';
+          b.style.color = active ? '#ffffff' : '#0f172a';
+          b.style.borderColor = active ? '#0a6e2c' : '#cbd5e1';
+        });
+        runQuickSearch();
+      });
+    });
+
+    searchInput?.addEventListener('input', runQuickSearch);
   }
 
   async goBack() {
