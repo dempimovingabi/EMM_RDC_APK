@@ -1,5 +1,5 @@
 // js/ui/header.js
-// En-tête applicatif, Gestes Hamburger, Luminosité, Sécurité & Rapports — EMM RD CONGO
+// En-tête applicatif, Gestes Hamburger, Luminosité, Sécurité, Rapports & Sauvegarde JSON — EMM RD CONGO
 
 import { store } from '../core/store.js';
 import { router } from '../core/router.js';
@@ -14,6 +14,10 @@ import {
   printAllAppReportsPdf,
   downloadAllAppReportsWord
 } from '../utils/report-export.js';
+import {
+  exportFullAppBackupJson,
+  importFullAppBackupJson
+} from '../utils/receipt-backup.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -293,6 +297,35 @@ export function initHeader(logoutUserFn = null) {
                     </button>
                   </div>
                 </div>
+
+                <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;margin-bottom:12px;">
+                  <div style="font-size:0.8rem;font-weight:800;color:#0f172a;margin-bottom:6px;">
+                    💾 Sauvegarde Locale (JSON)
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button
+                      type="button"
+                      id="drawer-export-json"
+                      class="btn-secondary"
+                      style="flex:1;padding:7px 8px;font-size:0.76rem;cursor:pointer;"
+                    >
+                      📤 Exporter
+                    </button>
+                    <label
+                      for="drawer-import-json-input"
+                      class="btn-secondary"
+                      style="flex:1;padding:7px 8px;font-size:0.76rem;cursor:pointer;text-align:center;margin:0;"
+                    >
+                      📥 Importer
+                    </label>
+                    <input
+                      id="drawer-import-json-input"
+                      type="file"
+                      accept="application/json,.json"
+                      style="display:none;"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div style="padding-top:12px;margin-top:8px;border-top:1px solid #e2e8f0;">
@@ -333,7 +366,6 @@ export function initHeader(logoutUserFn = null) {
       }
     `;
 
-    // Glisser vers la gauche sur le tiroir pour le fermer
     const drawerPanel = headerEl.querySelector('#emm-drawer-panel');
     if (drawerPanel) {
       let touchStartX = 0;
@@ -469,6 +501,23 @@ export function initHeader(logoutUserFn = null) {
       downloadAllAppReportsWord({ fontSize: drawerPrintSize, fontFamily: drawerPrintFont });
     });
 
+    headerEl.querySelector('#drawer-export-json')?.addEventListener('click', () => {
+      exportFullAppBackupJson();
+    });
+
+    headerEl.querySelector('#drawer-import-json-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        await importFullAppBackupJson(file);
+        drawerOpen = false;
+        paint();
+        await router.navigate(store.getState().currentRoute || 'dashboard');
+      } catch (err) {
+        console.error('Erreur import sauvegarde JSON :', err);
+      }
+    });
+
     headerEl.querySelector('#emm-drawer-change-pwd')?.addEventListener('click', () => {
       changePwdOpen = !changePwdOpen;
       paint();
@@ -527,7 +576,6 @@ export function initHeader(logoutUserFn = null) {
     });
   };
 
-  // Glisser vers la droite depuis le bord gauche de l'écran pour ouvrir le tiroir
   if (!document.__emmSwipeOpenBound) {
     document.__emmSwipeOpenBound = true;
     let edgeStartX = 0;
