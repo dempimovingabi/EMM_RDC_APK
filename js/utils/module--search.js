@@ -1,5 +1,7 @@
 // js/utils/module-search.js
-// Raccourcis de recherche instantanée par Province, Entité ou Candidat — EMM RD CONGO
+// Raccourcis de recherche instantanée par Province, Entité ou Candidat (triés A -> Z) — EMM RD CONGO
+
+import { sortSearchResultsAlpha } from './sort-alpha.js';
 
 function normalizeText(value) {
   return String(value ?? '')
@@ -11,7 +13,7 @@ function normalizeText(value) {
 
 export function searchModuleRecords({
   query = '',
-  mode = 'all', // 'all' | 'province' | 'entity' | 'candidate'
+  mode = 'all',
   province = ''
 } = {}) {
   const q = normalizeText(query);
@@ -45,7 +47,6 @@ export function searchModuleRecords({
     if (matched) results.push(entry);
   };
 
-  // 1. Séances de dépouillement, entités et donateurs/candidats
   try {
     const seances = JSON.parse(localStorage.getItem('emm_depouillement_seances_v3') || '[]');
     if (Array.isArray(seances)) {
@@ -97,7 +98,6 @@ export function searchModuleRecords({
     }
   } catch (_) {}
 
-  // 2. Historique des reçus / candidats / versements
   try {
     const receipts = JSON.parse(localStorage.getItem('emm_receipt_history_v1') || '[]');
     if (Array.isArray(receipts)) {
@@ -114,5 +114,5 @@ export function searchModuleRecords({
     }
   } catch (_) {}
 
-  return results.slice(0, 40);
+  return sortSearchResultsAlpha(results).slice(0, 40);
 }
