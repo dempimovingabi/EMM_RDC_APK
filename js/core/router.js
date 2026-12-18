@@ -1,18 +1,30 @@
 // js/core/router.js
-// Gestionnaire de navigation SPA avec barre Retour persistante, recherche rapide, popstate & mise à jour SW — EMM RD CONGO
+// Gestionnaire de navigation SPA autonome — EMM RD CONGO
 
 import { ROUTES, DEFAULT_AUTHENTICATED_ROUTE, DEFAULT_GUEST_ROUTE } from '../config/routes.js';
 import { canAccessRoute } from './permissions.js';
 import { store } from './store.js';
-import {
-  openReportPrintPdf,
-  downloadReportWord,
-  renderPrintStyleControls,
-  saveModuleReportSnapshot
-} from '../utils/report-export.js';
-import { searchModuleRecords } from '../utils/module-search.js';
 
 const NAVIGATION_STACK_KEY = 'emm_nav_history_stack_v1';
+const STORAGE_MODULE_REPORTS_KEY = 'emm_modules_reports_v1';
+
+const REPORT_FONT_SIZES = [12, 14, 16, 18, 20, 22, 24];
+const REPORT_FONT_FAMILIES = [
+  { id: '12', label: '1. Police 12 (Arial)', css: 'Arial, Helvetica, sans-serif' },
+  { id: 'arial', label: '2. Arial', css: 'Arial, Helvetica, sans-serif' },
+  { id: 'calibri', label: '3. Calibri', css: "Calibri, 'Segoe UI', Arial, sans-serif" },
+  { id: 'times', label: '4. Times New Roman', css: "'Times New Roman', Times, serif" },
+  { id: 'georgia', label: '5. Georgia', css: 'Georgia, serif' },
+  { id: 'verdana', label: '6. Verdana', css: 'Verdana, Geneva, sans-serif' },
+  { id: 'tahoma', label: '7. Tahoma', css: 'Tahoma, Geneva, sans-serif' },
+  { id: 'trebuchet', label: '8. Trebuchet MS', css: "'Trebuchet MS', sans-serif" },
+  { id: 'segoe', label: '9. Segoe UI', css: "'Segoe UI', Roboto, Arial, sans-serif" },
+  { id: 'roboto', label: '10. Roboto', css: "Roboto, Arial, sans-serif" },
+  { id: 'courier', label: '11. Courier New', css: "'Courier New', Courier, monospace" },
+  { id: 'garamond', label: '12. Garamond', css: "Garamond, 'Times New Roman', serif" },
+  { id: 'palatino', label: '13. Palatino', css: "'Palatino Linotype', Palatino, serif" },
+  { id: 'lucida', label: '14. Lucida Sans', css: "'Lucida Sans Unicode', sans-serif" }
+];
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -21,6 +33,81 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function normalizeText(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function searchRecordsLocal(query, mode = 'all') {
+  const q = normalizeText(query);
+  if (!q) return [];
+  const results = [];
+
+  try {
+    const seances = JSON.parse(localStorage.getItem('emm_depouillement_seances_v3') || '[]');
+    if (Array.isArray(seances)) {
+      seances
+        .filter((s) => s && !s.archived)
+        .forEach((s) => {
+          const prov = s.province || 'KASAÏ-CENTRAL';
+          const seanceLabel = `${s.mois || ''} ${s.annee || ''} (${s.phase || ''})`.trim();
+          const entites = Array.isArray(s.entites) ? s.entites : [];
+
+          if (entites.length === 0) {
+            results.push({
+              routeId: 'depouillement',
+              province: prov,
+              entity: seanceLabel || 'Séance',
+              candidate: s.responsable || '',
+              detail: `Reçu : ${s.receiptNumber || '—'}`
+            });
+          }
+
+          entites.forEach((ent) => {
+            const entLabel = `${ent.typeEntite || ''} — ${ent.nomEntite || ''}`.trim();
+            results.push({
+              routeId: 'depouillement',
+              province: prov,
+              entity: entLabel,
+              candidate: s.responsable || '',
+              detail: `Séance : ${seanceLabel}`
+            });
+
+            const rubMap = ent.nominatifsParRubrique || {};
+            Object.keys(rubMap).forEach((rub) => {
+              const items = Array.isArray(rubMap[rub]) ? rubMap[rub] : [];
+              items.forEach((it) => {
+                results.push({
+                  routeId: 'depouillement',
+                  province: prov,
+                  entity: entLabel,
+                  candidate: it.donateur || '',
+                  detail: `${rub} • ${it.montant || 0} ${it.devise || 'FC'}`
+                });
+              });
+            });
+          });
+        });
+    }
+  } catch (_) {}
+
+  return results
+    .filter((entry) => {
+      const hp = normalizeText(entry.province);
+      const he = normalizeText(entry.entity);
+      const hc = normalizeText(entry.candidate);
+      const hd = normalizeText(entry.detail);
+      if (mode === 'province') return hp.includes(q);
+      if (mode === 'entity') return he.includes(q);
+      if (mode === 'candidate') return hc.includes(q);
+      return hp.includes(q) || he.includes(q) || hc.includes(q) || hd.includes(q);
+    })
+    .slice(0, 30);
 }
 
 function readNavStack() {
@@ -43,44 +130,84 @@ function writeNavStack(stack) {
   } catch (_) {}
 }
 
-function buildModuleReportSectionHtml(container, routeId, routeTitle, mode = 'global') {
-  const clone = container.cloneNode(true);
-  clone.querySelectorAll('.emm-module-report-suite, .emm-global-back-bar, .no-print').forEach((el) => {
-    el.remove();
-  });
+function saveModuleSnapshot(routeId, title, globalHtml, detailHtml) {
+  try {
+    const map = JSON.parse(localStorage.getItem(STORAGE_MODULE_REPORTS_KEY) || '{}');
+    map[String(routeId)] = {
+      routeId: String(routeId),
+      title: title || routeId,
+      globalHtml: globalHtml || '',
+      detailHtml: detailHtml || '',
+      updatedAt: new Date().toISOString()
+    };
+    localStorage.setItem(STORAGE_MODULE_REPORTS_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
 
-  const rows = Array.from(clone.querySelectorAll('table tr'));
-  const tableSummary =
-    rows.length > 0
-      ? `<table>${rows.map((r) => `<tr>${r.innerHTML}</tr>`).join('')}</table>`
-      : '';
+function getFontCss(fontId) {
+  const found = REPORT_FONT_FAMILIES.find((f) => String(f.id) === String(fontId));
+  return found ? found.css : 'Arial, Helvetica, sans-serif';
+}
 
-  const textSummary = (clone.innerText || '').trim().slice(0, 6000);
-
-  if (mode === 'detail') {
-    return `
-      <h3>Fiche / Relevé Détaillé — ${escapeHtml(routeTitle || routeId)}</h3>
-      <p>Module : <strong>${escapeHtml(routeId)}</strong> • Mode : <strong>Relevé Détaillé</strong></p>
-      ${tableSummary}
-      <div style="white-space:pre-wrap;font-size:0.85em;">${escapeHtml(textSummary)}</div>
-    `;
-  }
-
-  return `
-    <h3>Fiche / Relevé Global — ${escapeHtml(routeTitle || routeId)}</h3>
-    <p>Module : <strong>${escapeHtml(routeId)}</strong> • Mode : <strong>Relevé Global</strong></p>
-    ${tableSummary}
-    <div style="white-space:pre-wrap;font-size:0.85em;">${escapeHtml(textSummary)}</div>
+function openPrintPdf(html, title, fontSize = 12, fontFamily = '12') {
+  const size = Math.min(24, Math.max(12, Number(fontSize) || 12));
+  const cssFont = getFontCss(fontFamily);
+  const win = window.open('', '_blank', 'width=960,height=720');
+  const doc = `
+    <!DOCTYPE html>
+    <html lang="fr">
+    <head>
+      <meta charset="UTF-8" />
+      <title>${escapeHtml(title)}</title>
+      <style>
+        body { font-family: ${cssFont}; font-size: ${size}px; color: #0f172a; padding: 20px; }
+        table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+      </style>
+    </head>
+    <body>
+      ${html}
+      <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 180); };<\/script>
+    </body>
+    </html>
   `;
+  if (win) {
+    win.document.open();
+    win.document.write(doc);
+    win.document.close();
+  } else {
+    window.print();
+  }
+}
+
+function downloadWordDoc(html, fileBase, title, fontSize = 12, fontFamily = '12') {
+  const size = Math.min(24, Math.max(12, Number(fontSize) || 12));
+  const cssFont = getFontCss(fontFamily);
+  const doc = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office"
+          xmlns:w="urn:schemas-microsoft-com:office:word"
+          xmlns="http://www.w3.org/TR/REC-html40">
+    <head><meta charset="utf-8" /><title>${escapeHtml(title)}</title></head>
+    <body style="font-family:${cssFont};font-size:${size}pt;color:#0f172a;">${html}</body>
+    </html>
+  `;
+  const blob = new Blob(['\ufeff', doc], { type: 'application/msword;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${fileBase || 'rapport_emm_rdc'}.doc`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
 function ensureModuleReportSuite(container, routeId, routeTitle) {
   if (!container || routeId === 'depouillement' || routeId === 'login') return;
+  const old = container.querySelector('.emm-module-report-suite');
+  if (old) old.remove();
 
-  const existing = container.querySelector('.emm-module-report-suite');
-  if (existing) existing.remove();
-
-  let reportMode = 'global';
+  let mode = 'global';
   let fontSize = 12;
   let fontFamily = '12';
 
@@ -89,91 +216,61 @@ function ensureModuleReportSuite(container, routeId, routeTitle) {
   suite.style.cssText =
     'margin-top:12px;padding:12px 14px;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;';
 
-  const paintSuite = () => {
-    const globalHtml = buildModuleReportSectionHtml(container, routeId, routeTitle, 'global');
-    const detailHtml = buildModuleReportSectionHtml(container, routeId, routeTitle, 'detail');
+  const paint = () => {
+    const clone = container.cloneNode(true);
+    clone.querySelectorAll('.emm-module-report-suite, .no-print').forEach((el) => el.remove());
+    const text = (clone.innerText || '').trim().slice(0, 6000);
+    const labelMode = mode === 'detail' ? 'Relevé / Fiche Détaillée' : 'Relevé / Fiche Globale';
+    const html = `<h3>${escapeHtml(labelMode)} — ${escapeHtml(routeTitle || routeId)}</h3><pre style="white-space:pre-wrap;font-family:inherit;">${escapeHtml(text)}</pre>`;
 
-    saveModuleReportSnapshot(routeId, {
-      title: routeTitle || routeId,
-      globalHtml,
-      detailHtml
-    });
+    if (mode === 'detail') saveModuleSnapshot(routeId, routeTitle, '', html);
+    else saveModuleSnapshot(routeId, routeTitle, html, '');
 
-    const activeHtml = reportMode === 'detail' ? detailHtml : globalHtml;
+    const sizeOpts = REPORT_FONT_SIZES.map(
+      (s) => `<option value="${s}" ${s === fontSize ? 'selected' : ''}>Taille ${s}</option>`
+    ).join('');
+    const fontOpts = REPORT_FONT_FAMILIES.map(
+      (f) => `<option value="${escapeHtml(f.id)}" ${f.id === fontFamily ? 'selected' : ''}>${escapeHtml(f.label)}</option>`
+    ).join('');
 
     suite.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-        <strong style="font-size:0.88rem;color:#0a6e2c;">📄 Rapports & Relevés — ${escapeHtml(routeTitle || routeId)}</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <strong style="font-size:0.86rem;color:#0a6e2c;">📄 Rapports — ${escapeHtml(routeTitle || routeId)}</strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button
-            type="button"
-            class="tab-btn ${reportMode === 'global' ? 'active' : ''}"
-            data-rmode="global"
-            style="padding:5px 10px;font-size:0.76rem;"
-          >
-            🌐 Rapport Global (Relevé / Fiche)
-          </button>
-          <button
-            type="button"
-            class="tab-btn ${reportMode === 'detail' ? 'active' : ''}"
-            data-rmode="detail"
-            style="padding:5px 10px;font-size:0.76rem;"
-          >
-            📋 Rapport Détaillé (Relevé / Fiche)
-          </button>
+          <button type="button" class="tab-btn ${mode === 'global' ? 'active' : ''}" data-rm="global" style="padding:5px 10px;font-size:0.75rem;">Rapport Global</button>
+          <button type="button" class="tab-btn ${mode === 'detail' ? 'active' : ''}" data-rm="detail" style="padding:5px 10px;font-size:0.75rem;">Rapport Détaillé</button>
         </div>
       </div>
-
-      <div style="padding:10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:10px;max-height:240px;overflow:auto;font-size:0.8rem;">
-        ${activeHtml}
-      </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        ${renderPrintStyleControls({
-          sizeId: `mod-print-size-${routeId}`,
-          fontId: `mod-print-font-${routeId}`,
-          defaultSize: fontSize,
-          defaultFont: fontFamily
-        })}
-        <button type="button" class="btn-primary emm-btn-pdf" style="padding:7px 11px;font-size:0.78rem;">
-          🖨️ Imprimer PDF
-        </button>
-        <button type="button" class="btn-secondary emm-btn-word" style="padding:7px 11px;font-size:0.78rem;">
-          📝 Télécharger Word (.doc)
-        </button>
+      <div style="padding:8px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:8px;max-height:200px;overflow:auto;font-size:0.78rem;">${html}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <select class="emm-r-size" style="padding:6px;border-radius:8px;border:1px solid #94a3b8;font-size:0.76rem;">${sizeOpts}</select>
+        <select class="emm-r-font" style="padding:6px;border-radius:8px;border:1px solid #94a3b8;font-size:0.76rem;max-width:180px;">${fontOpts}</select>
+        <button type="button" class="btn-primary emm-r-pdf" style="padding:6px 10px;font-size:0.76rem;">🖨️ Imprimer PDF</button>
+        <button type="button" class="btn-secondary emm-r-word" style="padding:6px 10px;font-size:0.76rem;">📝 Word (.doc)</button>
       </div>
     `;
 
-    suite.querySelectorAll('[data-rmode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        reportMode = btn.dataset.rmode;
-        paintSuite();
+    suite.querySelectorAll('[data-rm]').forEach((b) => {
+      b.addEventListener('click', () => {
+        mode = b.dataset.rm;
+        paint();
       });
     });
-
-    suite.querySelector(`#mod-print-size-${routeId}`)?.addEventListener('change', (e) => {
-      fontSize = Math.min(24, Math.max(12, Number(e.target.value) || 12));
+    suite.querySelector('.emm-r-size')?.addEventListener('change', (e) => {
+      fontSize = Number(e.target.value) || 12;
     });
-
-    suite.querySelector(`#mod-print-font-${routeId}`)?.addEventListener('change', (e) => {
+    suite.querySelector('.emm-r-font')?.addEventListener('change', (e) => {
       fontFamily = e.target.value || '12';
     });
-
-    suite.querySelector('.emm-btn-pdf')?.addEventListener('click', () => {
-      const titleText = `${reportMode === 'detail' ? 'Rapport Détaillé' : 'Rapport Global'} — ${routeTitle || routeId}`;
-      openReportPrintPdf(activeHtml, titleText, { fontSize, fontFamily });
+    suite.querySelector('.emm-r-pdf')?.addEventListener('click', () => {
+      openPrintPdf(html, `${labelMode} — ${routeTitle || routeId}`, fontSize, fontFamily);
     });
-
-    suite.querySelector('.emm-btn-word')?.addEventListener('click', () => {
-      const titleText = `${reportMode === 'detail' ? 'Rapport Détaillé' : 'Rapport Global'} — ${routeTitle || routeId}`;
-      downloadReportWord(activeHtml, `${routeId}_${reportMode}_emm_rdc`, titleText, {
-        fontSize,
-        fontFamily
-      });
+    suite.querySelector('.emm-r-word')?.addEventListener('click', () => {
+      downloadWordDoc(html, `${routeId}_${mode}_emm_rdc`, `${labelMode} — ${routeTitle || routeId}`, fontSize, fontFamily);
     });
   };
 
-  paintSuite();
+  paint();
   container.appendChild(suite);
 }
 
@@ -182,7 +279,6 @@ class Router {
     this.handlers = new Map();
     this.containerSelector = '#app-main';
     this.fallbackHandler = null;
-    this._lastViewFingerprint = '';
     this._observer = null;
     this._swRegistration = null;
     this._swUpdateAvailable = false;
@@ -191,31 +287,24 @@ class Router {
 
   _initPersistentUi() {
     if (typeof document === 'undefined') return;
-
     const attach = () => {
       this._renderPersistentBackBar();
       this._watchMainContainer();
       this._bindGlobalBackInterception();
       this._bindPopstate();
       this._bindServiceWorkerUpdates();
-
       if (typeof store.subscribe === 'function' && !this._storeSubscribed) {
         this._storeSubscribed = true;
         store.subscribe(() => this._renderPersistentBackBar());
       }
     };
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', attach);
-    } else {
-      attach();
-    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach);
+    else attach();
   }
 
   _bindPopstate() {
     if (typeof window === 'undefined' || window.__emmPopstateBound) return;
     window.__emmPopstateBound = true;
-
     window.addEventListener('popstate', (e) => {
       const state = store.getState() || {};
       if (!state.user || state.currentRoute === 'login') return;
@@ -230,7 +319,6 @@ class Router {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     if (window.__emmSwUpdateBound) return;
     window.__emmSwUpdateBound = true;
-
     navigator.serviceWorker
       .getRegistration?.()
       .then((reg) => {
@@ -238,12 +326,11 @@ class Router {
         this._swRegistration = reg;
         reg.update?.().catch(() => {});
         reg.addEventListener?.('updatefound', () => {
-          const worker = reg.installing;
-          worker?.addEventListener?.('statechange', () => {
-            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          const w = reg.installing;
+          w?.addEventListener?.('statechange', () => {
+            if (w.state === 'installed' && navigator.serviceWorker.controller) {
               this._swUpdateAvailable = true;
               this._renderPersistentBackBar();
-              window.dispatchEvent(new CustomEvent('emm:sw-update-ready', { detail: { reg } }));
             }
           });
         });
@@ -254,57 +341,31 @@ class Router {
   _watchMainContainer() {
     const mainEl = this.getContainer();
     if (!mainEl || this._observer) return;
-
-    this._observer = new MutationObserver(() => {
-      const currentRoute = store.getState()?.currentRoute;
-      if (!currentRoute || currentRoute === 'login') return;
-
-      const activeTabEl = mainEl.querySelector(
-        '.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]'
-      );
-      const subHeading = mainEl.querySelector('h3, h4')?.textContent?.trim() || '';
-      const activeTabText = activeTabEl?.textContent?.trim() || '';
-      const fp = `${currentRoute}::${activeTabText}::${subHeading}`;
-
-      if (fp !== this._lastViewFingerprint) {
-        this._lastViewFingerprint = fp;
-        this._recordCurrentSubstate();
-      }
-      this._renderPersistentBackBar();
-    });
-
+    this._observer = new MutationObserver(() => this._renderPersistentBackBar());
     this._observer.observe(mainEl, { childList: true, subtree: true });
   }
 
   _bindGlobalBackInterception() {
     if (typeof document === 'undefined' || document.__emmBackBound) return;
     document.__emmBackBound = true;
-
     document.addEventListener(
       'click',
       (e) => {
         const target = e.target?.closest?.('button, a, [role="button"]');
-        if (!target) return;
-        if (target.dataset.emmBackHandled === '1') return;
-
-        const actionAttr = String(target.dataset.action || target.dataset.nav || '').toLowerCase();
-        const ariaLabel = String(target.getAttribute('aria-label') || '').toLowerCase();
-        const textContent = String(target.textContent || '').trim().toLowerCase();
-
-        const isExplicitBack =
-          actionAttr === 'back' ||
-          actionAttr === 'go-back' ||
+        if (!target || target.dataset.emmBackHandled === '1') return;
+        const text = String(target.textContent || '').trim().toLowerCase();
+        const aria = String(target.getAttribute('aria-label') || '').toLowerCase();
+        const action = String(target.dataset.action || target.dataset.nav || '').toLowerCase();
+        const isBack =
+          action === 'back' ||
           target.id === 'btn-retour' ||
           target.id === 'emm-global-back-btn' ||
-          ariaLabel.includes('retour') ||
-          textContent === 'retour' ||
-          textContent.startsWith('retour ') ||
-          textContent.includes('← retour') ||
-          textContent.includes('⬅️ retour') ||
-          textContent.includes('↩️ retour');
-
-        if (!isExplicitBack) return;
-
+          aria.includes('retour') ||
+          text === 'retour' ||
+          text.startsWith('retour ') ||
+          text.includes('← retour') ||
+          text.includes('⬅️ retour');
+        if (!isBack) return;
         e.preventDefault();
         e.stopPropagation();
         this.goBack();
@@ -316,16 +377,11 @@ class Router {
   stepBackInsideView() {
     const container = this.getContainer();
     if (!container) return false;
-
-    const openModalClose = container.querySelector(
-      '.modal-close, .close-modal, [data-dismiss="modal"], .btn-close-folder, .btn-back-subfolder'
-    );
-    if (openModalClose && openModalClose.offsetParent !== null) {
-      openModalClose.click();
-      this._recordCurrentSubstate();
+    const modalClose = container.querySelector('.modal-close, .close-modal, [data-dismiss="modal"]');
+    if (modalClose && modalClose.offsetParent !== null) {
+      modalClose.click();
       return true;
     }
-
     const tabsBar = container.querySelector('.tabs-bar');
     if (tabsBar) {
       const tabs = Array.from(tabsBar.querySelectorAll('.tab-btn, [role="tab"]'));
@@ -334,49 +390,18 @@ class Router {
       );
       if (activeIdx > 0) {
         tabs[activeIdx - 1].click();
-        this._recordCurrentSubstate();
         return true;
       }
     }
-
     return false;
-  }
-
-  _getSubstateSnapshot() {
-    const container = this.getContainer();
-    if (!container) return {};
-    const activeTabBtn = container.querySelector(
-      '.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]'
-    );
-    const activeTab =
-      activeTabBtn?.dataset?.dtab ||
-      activeTabBtn?.dataset?.tab ||
-      activeTabBtn?.textContent?.trim() ||
-      '';
-    return { activeTab };
-  }
-
-  _recordCurrentSubstate() {
-    const state = store.getState() || {};
-    const routeId = state.currentRoute;
-    if (!routeId || routeId === 'login') return;
-    const substate = this._getSubstateSnapshot();
-    const stack = readNavStack();
-    const last = stack[stack.length - 1];
-    if (last && last.routeId === routeId) {
-      last.substate = substate;
-      writeNavStack(stack);
-    }
   }
 
   _getOrCreatePersistentBarHost() {
     if (typeof document === 'undefined') return null;
     let host = document.getElementById('emm-persistent-back-bar');
     if (host) return host;
-
     const mainEl = this.getContainer();
     if (!mainEl || !mainEl.parentNode) return null;
-
     host = document.createElement('div');
     host.id = 'emm-persistent-back-bar';
     host.className = 'no-print';
@@ -387,7 +412,6 @@ class Router {
   _renderPersistentBackBar() {
     const host = this._getOrCreatePersistentBarHost();
     if (!host) return;
-
     const state = store.getState() || {};
     const user = state.user || null;
     const routeId = state.currentRoute || 'login';
@@ -403,181 +427,89 @@ class Router {
     const isDashboard = routeId === 'dashboard';
     const activeSearchMode = host.dataset.searchMode || 'all';
 
-    const mainEl = this.getContainer();
-    const activeTabBtn = mainEl?.querySelector(
-      '.tabs-bar .tab-btn.active, .tabs-bar [aria-selected="true"]'
-    );
-    const subLabel = activeTabBtn?.textContent?.trim() || '';
-
-    const modeBtnStyle = (mode) => {
-      const isAct = activeSearchMode === mode;
-      return `padding:4px 9px;border-radius:999px;border:1px solid ${
-        isAct ? '#0a6e2c' : '#cbd5e1'
-      };background:${isAct ? '#0a6e2c' : '#f1f5f9'};color:${
-        isAct ? '#ffffff' : '#0f172a'
-      };font-size:0.72rem;font-weight:700;cursor:pointer;`;
+    const modeStyle = (m) => {
+      const act = activeSearchMode === m;
+      return `padding:4px 9px;border-radius:999px;border:1px solid ${act ? '#0a6e2c' : '#cbd5e1'};background:${act ? '#0a6e2c' : '#f1f5f9'};color:${act ? '#ffffff' : '#0f172a'};font-size:0.72rem;font-weight:700;cursor:pointer;`;
     };
 
     host.innerHTML = `
       ${
         this._swUpdateAvailable
-          ? `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;padding:8px 12px;border-radius:10px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:0.78rem;font-weight:700;">
-            <span>🔄 Nouvelle version disponible pour EMM RD CONGO.</span>
-            <button
-              type="button"
-              id="emm-sw-reload-btn"
-              style="padding:4px 10px;border-radius:6px;border:none;background:#0a6e2c;color:#ffffff;font-weight:700;cursor:pointer;"
-            >
-              Mettre à jour
-            </button>
-          </div>
-        `
+          ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;padding:8px 12px;border-radius:10px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:0.78rem;font-weight:700;">
+               <span>🔄 Nouvelle version disponible.</span>
+               <button type="button" id="emm-sw-reload-btn" style="padding:4px 10px;border-radius:6px;border:none;background:#0a6e2c;color:#fff;font-weight:700;cursor:pointer;">Mettre à jour</button>
+             </div>`
           : ''
       }
-      <div style="margin:6px 0 8px;padding:7px 10px;border-radius:10px;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+      <div style="margin:6px 0 8px;padding:7px 10px;border-radius:10px;background:#ffffff;color:#0f172a;border:1px solid #cbd5e1;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <button
-              type="button"
-              id="emm-global-back-btn"
-              data-emm-back-handled="1"
-              class="btn-secondary"
-              style="padding:6px 12px;font-size:0.8rem;font-weight:800;border-radius:8px;border:1px solid #0a6e2c;background:#ecfdf5;color:#0a6e2c;cursor:pointer;display:inline-flex;align-items:center;gap:5px;"
-            >
-              ⬅️ Retour
-            </button>
+            <button type="button" id="emm-global-back-btn" data-emm-back-handled="1" class="btn-secondary" style="padding:6px 12px;font-size:0.8rem;font-weight:800;border-radius:8px;border:1px solid #0a6e2c;background:#ecfdf5;color:#0a6e2c;cursor:pointer;">⬅️ Retour</button>
             ${
               !isDashboard
-                ? `<button
-                    type="button"
-                    id="emm-global-home-btn"
-                    data-emm-back-handled="1"
-                    style="padding:6px 10px;font-size:0.76rem;font-weight:700;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;"
-                  >
-                    🏠 Tableau de bord
-                  </button>`
+                ? `<button type="button" id="emm-global-home-btn" data-emm-back-handled="1" style="padding:6px 10px;font-size:0.76rem;font-weight:700;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;">🏠 Tableau de bord</button>`
                 : ''
             }
           </div>
-          <div style="text-align:right;min-width:0;">
-            <div style="font-size:0.78rem;font-weight:800;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${escapeHtml(routeTitle)}
-            </div>
-            ${
-              subLabel
-                ? `<div style="font-size:0.7rem;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(subLabel)}</div>`
-                : ''
-            }
-          </div>
+          <div style="font-size:0.78rem;font-weight:800;color:#0f172a;">${escapeHtml(routeTitle)}</div>
         </div>
-
         <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;">
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;">
-            <button type="button" data-smode="all" style="${modeBtnStyle('all')}">
-              🔍 Tout
-            </button>
-            <button type="button" data-smode="province" style="${modeBtnStyle('province')}">
-              🗺️ Par province
-            </button>
-            <button type="button" data-smode="entity" style="${modeBtnStyle('entity')}">
-              🏛️ Par entité
-            </button>
-            <button type="button" data-smode="candidate" style="${modeBtnStyle('candidate')}">
-              🙋 Par candidat
-            </button>
+            <button type="button" data-smode="all" style="${modeStyle('all')}">🔍 Tout</button>
+            <button type="button" data-smode="province" style="${modeStyle('province')}">🗺️ Par province</button>
+            <button type="button" data-smode="entity" style="${modeStyle('entity')}">🏛️ Par entité</button>
+            <button type="button" data-smode="candidate" style="${modeStyle('candidate')}">🙋 Par candidat</button>
           </div>
-          <input
-            id="emm-quick-search-input"
-            type="search"
-            placeholder="Raccourci : taper une province, une entité ou un candidat..."
-            style="width:100%;padding:7px 10px;border-radius:8px;border:1px solid #94a3b8;background:#f8fafc;color:#0f172a;font-size:0.8rem;"
-          />
-          <div
-            id="emm-quick-search-results"
-            style="display:none;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;max-height:210px;overflow-y:auto;"
-          ></div>
+          <input id="emm-quick-search-input" type="search" placeholder="Raccourci : province, entité ou candidat..." style="width:100%;padding:7px 10px;border-radius:8px;border:1px solid #94a3b8;background:#f8fafc;color:#0f172a;font-size:0.8rem;" />
+          <div id="emm-quick-search-results" style="display:none;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;max-height:200px;overflow-y:auto;"></div>
         </div>
       </div>
     `;
 
     host.querySelector('#emm-sw-reload-btn')?.addEventListener('click', () => {
-      const waiting = this._swRegistration?.waiting;
-      if (waiting) {
-        waiting.postMessage?.({ type: 'SKIP_WAITING' });
-      }
+      this._swRegistration?.waiting?.postMessage?.({ type: 'SKIP_WAITING' });
       window.location.reload();
     });
-
-    host.querySelector('#emm-global-back-btn')?.addEventListener('click', () => {
-      this.goBack();
-    });
-
+    host.querySelector('#emm-global-back-btn')?.addEventListener('click', () => this.goBack());
     host.querySelector('#emm-global-home-btn')?.addEventListener('click', () => {
       writeNavStack([{ routeId: 'dashboard', params: {}, substate: {} }]);
       this.navigate('dashboard', {}, { fromBack: true });
     });
 
-    const searchInput = host.querySelector('#emm-quick-search-input');
-    const searchResultsBox = host.querySelector('#emm-quick-search-results');
+    const input = host.querySelector('#emm-quick-search-input');
+    const box = host.querySelector('#emm-quick-search-results');
 
-    const runQuickSearch = () => {
-      if (!searchInput || !searchResultsBox) return;
-      const q = searchInput.value.trim();
-      const mode = host.dataset.searchMode || 'all';
-      const prov = state.activeProvince || '';
-
+    const runSearch = () => {
+      if (!input || !box) return;
+      const q = input.value.trim();
       if (!q) {
-        searchResultsBox.style.display = 'none';
-        searchResultsBox.innerHTML = '';
+        box.style.display = 'none';
+        box.innerHTML = '';
         return;
       }
-
-      const matches = searchModuleRecords({
-        query: q,
-        mode,
-        province: mode === 'province' ? '' : ''
-      });
-
-      searchResultsBox.style.display = 'block';
+      const mode = host.dataset.searchMode || 'all';
+      const matches = searchRecordsLocal(q, mode);
+      box.style.display = 'block';
       if (matches.length === 0) {
-        searchResultsBox.innerHTML = `
-          <div style="padding:8px 10px;font-size:0.78rem;color:#475569;">
-            Aucun résultat pour « ${escapeHtml(q)} » (${escapeHtml(prov)}).
-          </div>
-        `;
+        box.innerHTML = `<div style="padding:8px 10px;font-size:0.78rem;color:#475569;">Aucun résultat pour « ${escapeHtml(q)} ».</div>`;
         return;
       }
-
-      searchResultsBox.innerHTML = matches
+      box.innerHTML = matches
         .map(
-          (m, idx) => `
-          <button
-            type="button"
-            class="emm-search-hit"
-            data-route="${escapeHtml(m.routeId || routeId)}"
-            style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-bottom:${
-              idx < matches.length - 1 ? '1px solid #e2e8f0' : '0'
-            };background:#ffffff;color:#0f172a;cursor:pointer;"
-          >
-            <div style="font-size:0.8rem;font-weight:800;color:#0a6e2c;">
-              ${escapeHtml(m.candidate || m.entity || m.province)}
-            </div>
-            <div style="font-size:0.73rem;color:#334155;">
-              Province : <strong>${escapeHtml(m.province)}</strong> • Entité : <strong>${escapeHtml(m.entity || '—')}</strong>
-            </div>
-            <div style="font-size:0.71rem;color:#64748b;">${escapeHtml(m.detail || '')}</div>
+          (m) => `
+          <button type="button" class="emm-search-hit" data-route="${escapeHtml(m.routeId)}" style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-bottom:1px solid #e2e8f0;background:#fff;color:#0f172a;cursor:pointer;">
+            <div style="font-size:0.8rem;font-weight:800;color:#0a6e2c;">${escapeHtml(m.candidate || m.entity || m.province)}</div>
+            <div style="font-size:0.72rem;color:#334155;">${escapeHtml(m.province)} • ${escapeHtml(m.entity || '—')}</div>
+            <div style="font-size:0.7rem;color:#64748b;">${escapeHtml(m.detail || '')}</div>
           </button>
         `
         )
         .join('');
-
-      searchResultsBox.querySelectorAll('.emm-search-hit').forEach((hitBtn) => {
-        hitBtn.addEventListener('click', () => {
-          const targetRoute = hitBtn.dataset.route;
-          searchResultsBox.style.display = 'none';
-          if (targetRoute && targetRoute !== routeId) {
-            this.navigate(targetRoute);
+      box.querySelectorAll('.emm-search-hit').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          box.style.display = 'none';
+          if (btn.dataset.route && btn.dataset.route !== routeId) {
+            this.navigate(btn.dataset.route);
           }
         });
       });
@@ -586,54 +518,38 @@ class Router {
     host.querySelectorAll('[data-smode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         host.dataset.searchMode = btn.dataset.smode;
-        host.querySelectorAll('[data-smode]').forEach((b) => {
-          const active = b.dataset.smode === host.dataset.searchMode;
-          b.style.background = active ? '#0a6e2c' : '#f1f5f9';
-          b.style.color = active ? '#ffffff' : '#0f172a';
-          b.style.borderColor = active ? '#0a6e2c' : '#cbd5e1';
-        });
-        runQuickSearch();
+        this._renderPersistentBackBar();
+        const nextInput = host.querySelector('#emm-quick-search-input');
+        if (nextInput && input?.value) {
+          nextInput.value = input.value;
+          runSearch();
+        }
       });
     });
 
-    searchInput?.addEventListener('input', runQuickSearch);
+    input?.addEventListener('input', runSearch);
   }
 
   async goBack() {
-    const handledInside = this.stepBackInsideView();
-    if (handledInside) {
+    if (this.stepBackInsideView()) {
       this._renderPersistentBackBar();
       return;
     }
-
     const currentRoute = store.getState()?.currentRoute || DEFAULT_AUTHENTICATED_ROUTE;
-    if (currentRoute === 'dashboard') {
-      this._renderPersistentBackBar();
-      return;
-    }
+    if (currentRoute === 'dashboard') return;
 
     const stack = readNavStack();
-    if (stack.length > 0 && stack[stack.length - 1].routeId === currentRoute) {
-      stack.pop();
-    }
-
     while (stack.length > 0 && stack[stack.length - 1].routeId === currentRoute) {
       stack.pop();
     }
-
     writeNavStack(stack);
 
-    const prevEntry = stack[stack.length - 1];
-    if (prevEntry && prevEntry.routeId) {
-      await this.navigate(prevEntry.routeId, prevEntry.params || {}, {
-        fromBack: true,
-        restoreSubstate: prevEntry.substate || null
-      });
-      return;
+    const prev = stack[stack.length - 1];
+    if (prev?.routeId) {
+      await this.navigate(prev.routeId, prev.params || {}, { fromBack: true });
+    } else {
+      await this.navigate(store.getState()?.user ? 'dashboard' : DEFAULT_GUEST_ROUTE, {}, { fromBack: true });
     }
-
-    const fallbackRoute = store.getState()?.user ? 'dashboard' : DEFAULT_GUEST_ROUTE;
-    await this.navigate(fallbackRoute, {}, { fromBack: true });
   }
 
   register(routeId, handler) {
@@ -657,7 +573,6 @@ class Router {
         : DEFAULT_GUEST_ROUTE;
 
     let routeConfig = ROUTES[targetId];
-
     if (routeConfig.requiresAuth && !user) {
       targetId = DEFAULT_GUEST_ROUTE;
       routeConfig = ROUTES[targetId];
@@ -666,7 +581,6 @@ class Router {
       routeConfig = ROUTES[targetId];
     }
 
-    const prevRoute = store.getState()?.currentRoute;
     store.setState({ currentRoute: targetId });
 
     if (targetId === 'login') {
@@ -674,14 +588,12 @@ class Router {
     } else if (!navOptions.fromBack) {
       const stack = readNavStack();
       if (targetId === 'dashboard') {
-        writeNavStack([{ routeId: 'dashboard', params: {}, substate: {} }]);
+        writeNavStack([{ routeId: 'dashboard', params: {} }]);
       } else {
-        if (stack.length === 0 && user) {
-          stack.push({ routeId: 'dashboard', params: {}, substate: {} });
-        }
+        if (stack.length === 0 && user) stack.push({ routeId: 'dashboard', params: {} });
         const top = stack[stack.length - 1];
         if (!top || top.routeId !== targetId) {
-          stack.push({ routeId: targetId, params: params || {}, substate: {} });
+          stack.push({ routeId: targetId, params: params || {} });
           writeNavStack(stack);
         }
       }
@@ -695,45 +607,20 @@ class Router {
 
     const handler = this.handlers.get(targetId) || this.fallbackHandler;
     if (!handler) {
-      container.innerHTML = `
-        <div class="card">
-          <h2>${routeConfig.title}</h2>
-          <p>Module en cours de préparation (${targetId}).</p>
-        </div>
-      `;
+      container.innerHTML = `<div class="card"><h2>${escapeHtml(routeConfig.title)}</h2></div>`;
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
       this._renderPersistentBackBar();
       return;
     }
 
     try {
-      await handler(container, params, {
-        route: routeConfig,
-        user,
-        fromBack: Boolean(navOptions.fromBack),
-        restoreSubstate: navOptions.restoreSubstate || null
-      });
+      await handler(container, params, { route: routeConfig, user });
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
       this._renderPersistentBackBar();
-      window.dispatchEvent(
-        new CustomEvent('emm:route-changed', {
-          detail: {
-            routeId: targetId,
-            prevRoute,
-            route: routeConfig,
-            params,
-            fromBack: Boolean(navOptions.fromBack)
-          }
-        })
-      );
+      window.dispatchEvent(new CustomEvent('emm:route-changed', { detail: { routeId: targetId } }));
     } catch (err) {
-      console.error(`Erreur lors du rendu de la route "${targetId}" :`, err);
-      container.innerHTML = `
-        <div class="card">
-          <h3>Erreur d'affichage</h3>
-          <p>Impossible de charger la vue demandée pour le moment.</p>
-        </div>
-      `;
+      console.error(`Erreur route "${targetId}" :`, err);
+      container.innerHTML = `<div class="card"><h3>Erreur d'affichage</h3><p>Impossible de charger la vue.</p></div>`;
       ensureModuleReportSuite(container, targetId, routeConfig?.title);
       this._renderPersistentBackBar();
     }
