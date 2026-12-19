@@ -1,0 +1,43 @@
+{
+  "name": "emm-rd-congo-desktop",
+  "version": "1.0.0",
+  "description": "EMM RD CONGO — Application Bureau (Windows Setup)",
+  "main": "main.js",
+  "author": "EMM RD CONGO",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "org.emmrdc.desktop",
+    "productName": "EMM RD CONGO",
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "build/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "EMM RD CONGO",
+      "artifactName": "EMM-RD-CONGO-Setup-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  }
+}
