@@ -1,5 +1,5 @@
 // js/modules/depouillement/depouillement.view.js
-// Module Dépouillement des Offrandes (avec tri alphabétique des candidats) — EMM RD CONGO
+// Module Dépouillement des Offrandes — Ordre exact + Tri alphabétique A -> Z — EMM RD CONGO
 
 import {
   openReportPrintPdf,
@@ -17,7 +17,7 @@ export const TYPES_ENTITE_OFFRANDES = [
   'Noyau de salut'
 ];
 
-export const RUBRIQUES_NOMINATIVES = [
+export const CATEGORIES_OFFRANDES = [
   'Initiation',
   'Sorei saichi',
   'shinrei saichi',
@@ -162,8 +162,8 @@ function renderReportActionButtons(suffix = '', printSize = 12, printFont = '12'
 
 function createEmptyEntiteEntry(typeEntite = TYPES_ENTITE_OFFRANDES[0], nomEntite = '') {
   const nominatifsParRubrique = {};
-  RUBRIQUES_NOMINATIVES.forEach((rub) => {
-    nominatifsParRubrique[rub] = [];
+  CATEGORIES_OFFRANDES.forEach((cat) => {
+    nominatifsParRubrique[cat] = [];
   });
   return {
     id: `ent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -188,38 +188,43 @@ function computeEntiteSummary(entite) {
   const normFc = Math.max(0, Number(safeEnt.normalesFc) || 0);
   const normUsd = Math.max(0, Number(safeEnt.normalesUsd) || 0);
 
+  // 1. Sous-total : Offrandes construction + Offrandes normales
   const sousTotalCnFc = constrFc + normFc;
   const sousTotalCnUsd = constrUsd + normUsd;
 
-  const rubriquesResume = {};
-  let totalNomFc = 0;
-  let totalNomUsd = 0;
+  // 2. Catégories d'offrandes (nominatives, triées A -> Z) + Sous-total des catégories
+  const categoriesResume = {};
+  let sousTotalCategoriesFc = 0;
+  let sousTotalCategoriesUsd = 0;
 
-  RUBRIQUES_NOMINATIVES.forEach((rub) => {
-    const rawEntries = Array.isArray(safeEnt.nominatifsParRubrique?.[rub])
-      ? safeEnt.nominatifsParRubrique[rub]
+  CATEGORIES_OFFRANDES.forEach((cat) => {
+    const rawEntries = Array.isArray(safeEnt.nominatifsParRubrique?.[cat])
+      ? safeEnt.nominatifsParRubrique[cat]
       : [];
-    const entries = sortByCandidateAlpha(rawEntries);
-    let rubFc = 0;
-    let rubUsd = 0;
-    entries.forEach((item) => {
+    const items = sortByCandidateAlpha(rawEntries);
+    let catFc = 0;
+    let catUsd = 0;
+    items.forEach((item) => {
       const m = Math.max(0, Number(item?.montant) || 0);
-      if (item?.devise === 'USD') rubUsd += m;
-      else rubFc += m;
+      if (item?.devise === 'USD') catUsd += m;
+      else catFc += m;
     });
-    rubriquesResume[rub] = { items: entries, count: entries.length, fc: rubFc, usd: rubUsd };
-    totalNomFc += rubFc;
-    totalNomUsd += rubUsd;
+    categoriesResume[cat] = { items, count: items.length, fc: catFc, usd: catUsd };
+    sousTotalCategoriesFc += catFc;
+    sousTotalCategoriesUsd += catUsd;
   });
 
-  const totalSousTotauxFc = sousTotalCnFc + totalNomFc;
-  const totalSousTotauxUsd = sousTotalCnUsd + totalNomUsd;
+  // 3. Total de toutes les offrandes (Construction + Normales + Catégories)
+  const totalToutesOffrandesFc = sousTotalCnFc + sousTotalCategoriesFc;
+  const totalToutesOffrandesUsd = sousTotalCnUsd + sousTotalCategoriesUsd;
 
+  // 4. Dépense du transport
   const transportFc = Math.max(0, Number(safeEnt.transportFc) || 0);
   const transportUsd = Math.max(0, Number(safeEnt.transportUsd) || 0);
 
-  const soldeFc = totalSousTotauxFc - transportFc;
-  const soldeUsd = totalSousTotauxUsd - transportUsd;
+  // 5. Solde = Total de toutes les offrandes - Transport
+  const soldeFc = totalToutesOffrandesFc - transportFc;
+  const soldeUsd = totalToutesOffrandesUsd - transportUsd;
 
   return {
     enveloppes,
@@ -229,11 +234,11 @@ function computeEntiteSummary(entite) {
     normUsd,
     sousTotalCnFc,
     sousTotalCnUsd,
-    rubriquesResume,
-    totalNomFc,
-    totalNomUsd,
-    totalSousTotauxFc,
-    totalSousTotauxUsd,
+    categoriesResume,
+    sousTotalCategoriesFc,
+    sousTotalCategoriesUsd,
+    totalToutesOffrandesFc,
+    totalToutesOffrandesUsd,
     transportFc,
     transportUsd,
     soldeFc,
@@ -264,7 +269,6 @@ function computeSeanceSummary(seance) {
 
   let totalDepGenFc = 0;
   let totalDepGenUsd = 0;
-
   depensesGenerales.forEach((d) => {
     const m = Math.max(0, Number(d?.montant) || 0);
     if (d?.devise === 'USD') totalDepGenUsd += m;
@@ -273,7 +277,6 @@ function computeSeanceSummary(seance) {
 
   const totalDecaissementFc = totalTransportFc + totalDepGenFc;
   const totalDecaissementUsd = totalTransportUsd + totalDepGenUsd;
-
   const soldeBanqueFc = totalSoldesEntitesFc - totalDepGenFc;
   const soldeBanqueUsd = totalSoldesEntitesUsd - totalDepGenUsd;
 
@@ -295,12 +298,12 @@ function computeSeanceSummary(seance) {
 function buildEntiteFormDetailHtml(entite, resume, indexPrefix = '') {
   const titreEntite = `${indexPrefix}${entite.typeEntite || ''} — ${entite.nomEntite || ''}`;
 
-  const rubriquesHtml = RUBRIQUES_NOMINATIVES.map((rub) => {
-    const rInfo = resume.rubriquesResume[rub] || { items: [], count: 0, fc: 0, usd: 0 };
-    const sortedItems = sortByCandidateAlpha(rInfo.items);
-    const donateursLines =
+  const categoriesHtml = CATEGORIES_OFFRANDES.map((cat) => {
+    const info = resume.categoriesResume[cat] || { items: [], count: 0, fc: 0, usd: 0 };
+    const sortedItems = sortByCandidateAlpha(info.items);
+    const lines =
       sortedItems.length === 0
-        ? `<div style="font-size:0.74rem;color:#64748b;padding-left:10px;">Aucun candidat/donateur enregistré</div>`
+        ? `<div style="font-size:0.74rem;color:#64748b;padding-left:10px;">Aucun enregistrement</div>`
         : sortedItems
             .map(
               (it) => `
@@ -315,10 +318,10 @@ function buildEntiteFormDetailHtml(entite, resume, indexPrefix = '') {
 
     return `
       <div style="margin:6px 0;padding:7px 9px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;color:#0f172a;">
-        <div style="font-size:0.78rem;"><strong>Rubrique : ${escapeHtml(rub)}</strong> (${rInfo.count})</div>
-        ${donateursLines}
+        <div style="font-size:0.78rem;"><strong>Catégorie : ${escapeHtml(cat)}</strong> (${info.count})</div>
+        ${lines}
         <div style="font-size:0.75rem;margin-top:4px;color:#0f172a;">
-          Sous-total ${escapeHtml(rub)} : <strong>${formatFc(rInfo.fc)}</strong> • <strong>${formatUsd(rInfo.usd)}</strong>
+          Sous-total ${escapeHtml(cat)} : <strong>${formatFc(info.fc)}</strong> • <strong>${formatUsd(info.usd)}</strong>
         </div>
       </div>
     `;
@@ -327,20 +330,23 @@ function buildEntiteFormDetailHtml(entite, resume, indexPrefix = '') {
   return `
     <div class="report-section" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;background:#ffffff;color:#0f172a;">
       <strong style="font-size:0.9rem;color:#0a6e2c;">${escapeHtml(titreEntite)}</strong>
-      <div style="font-size:0.78rem;margin-top:6px;line-height:1.6;color:#0f172a;">
-        1. Nombre d'enveloppes : <strong>${formatNum(resume.enveloppes)}</strong><br>
-        2. Construction : <strong>${formatFc(resume.constrFc)}</strong> • <strong>${formatUsd(resume.constrUsd)}</strong><br>
-        3. Offrandes Normales : <strong>${formatFc(resume.normFc)}</strong> • <strong>${formatUsd(resume.normUsd)}</strong><br>
-        4. <strong>Sous-total (Construction + Normales) :</strong> <strong>${formatFc(resume.sousTotalCnFc)}</strong> • <strong>${formatUsd(resume.sousTotalCnUsd)}</strong>
+      <div style="font-size:0.78rem;margin-top:6px;line-height:1.65;color:#0f172a;">
+        1. <strong>Nombre d'enveloppes :</strong> <strong>${formatNum(resume.enveloppes)}</strong><br>
+        2. <strong>Offrandes construction :</strong> <strong>${formatFc(resume.constrFc)}</strong> • <strong>${formatUsd(resume.constrUsd)}</strong><br>
+        3. <strong>Offrandes normales :</strong> <strong>${formatFc(resume.normFc)}</strong> • <strong>${formatUsd(resume.normUsd)}</strong><br>
+        4. <strong>Sous-total (Offrandes construction + Offrandes normales) :</strong> <strong>${formatFc(resume.sousTotalCnFc)}</strong> • <strong>${formatUsd(resume.sousTotalCnUsd)}</strong>
       </div>
       <div style="margin-top:8px;">
-        <strong style="font-size:0.8rem;color:#0f172a;">5. Offrandes Nominatives par Rubrique (ordre alphabétique) :</strong>
-        ${rubriquesHtml}
+        <strong style="font-size:0.8rem;color:#0f172a;">5. Catégories d'offrandes (ordre alphabétique A → Z) :</strong>
+        ${categoriesHtml}
+        <div style="font-size:0.78rem;margin-top:6px;color:#0f172a;">
+          <strong>Sous-total des catégories d'offrandes :</strong> <strong>${formatFc(resume.sousTotalCategoriesFc)}</strong> • <strong>${formatUsd(resume.sousTotalCategoriesUsd)}</strong>
+        </div>
       </div>
-      <div style="font-size:0.78rem;line-height:1.6;border-top:1px solid #cbd5e1;padding-top:8px;margin-top:8px;color:#0f172a;">
-        6. <strong>Total des sous-totaux :</strong> <strong>${formatFc(resume.totalSousTotauxFc)}</strong> • <strong>${formatUsd(resume.totalSousTotauxUsd)}</strong><br>
-        7. Dépense de transport : <strong style="color:#b45309;">${formatFc(resume.transportFc)}</strong> • <strong style="color:#b45309;">${formatUsd(resume.transportUsd)}</strong><br>
-        8. <strong>Solde de l'entité :</strong> <strong style="color:#0a6e2c;">${formatFc(resume.soldeFc)}</strong> • <strong style="color:#0a6e2c;">${formatUsd(resume.soldeUsd)}</strong>
+      <div style="font-size:0.78rem;line-height:1.65;border-top:1px solid #cbd5e1;padding-top:8px;margin-top:8px;color:#0f172a;">
+        6. <strong>Total de toutes les offrandes (Construction + Normales + Catégories) :</strong> <strong>${formatFc(resume.totalToutesOffrandesFc)}</strong> • <strong>${formatUsd(resume.totalToutesOffrandesUsd)}</strong><br>
+        7. <strong>Dépense du transport :</strong> <strong style="color:#b45309;">${formatFc(resume.transportFc)}</strong> • <strong style="color:#b45309;">${formatUsd(resume.transportUsd)}</strong><br>
+        8. <strong>Solde (Total des offrandes - Transport) :</strong> <strong style="color:#0a6e2c;">${formatFc(resume.soldeFc)}</strong> • <strong style="color:#0a6e2c;">${formatUsd(resume.soldeUsd)}</strong>
       </div>
     </div>
   `;
@@ -353,8 +359,7 @@ export async function renderDepouillementView(container) {
   let selectedSeanceId = '';
   let editingSeanceId = null;
   let selectedEntiteId = '';
-  let activeRubriqueNom = RUBRIQUES_NOMINATIVES[0];
-  let selectedForDeleteIds = new Set();
+  let activeCategorieNom = CATEGORIES_OFFRANDES[0];
   let printSize = 12;
   let printFont = '12';
 
@@ -374,7 +379,6 @@ export async function renderDepouillementView(container) {
     const localList = readLocalList(STORAGE_SEANCES_KEY).filter(
       (s) => s && s.id && !deletedSet.has(String(s.id))
     );
-
     if (!bridge) return localList.filter((s) => !s.archived);
 
     try {
@@ -391,7 +395,10 @@ export async function renderDepouillementView(container) {
             map.set(idStr, {
               ...prev,
               ...item,
-              entites: Array.isArray(item.entites) && item.entites.length > 0 ? item.entites : (prev.entites || [])
+              entites:
+                Array.isArray(item.entites) && item.entites.length > 0
+                  ? item.entites
+                  : prev.entites || []
             });
           }
         });
@@ -400,7 +407,6 @@ export async function renderDepouillementView(container) {
         return merged;
       }
     } catch (_) {}
-
     return localList.filter((s) => !s.archived);
   }
 
@@ -434,7 +440,6 @@ export async function renderDepouillementView(container) {
   async function deleteSeance(id) {
     const idStr = String(id);
     markIdDeleted(idStr);
-    selectedForDeleteIds.delete(idStr);
     writeLocalList(
       STORAGE_SEANCES_KEY,
       readLocalList(STORAGE_SEANCES_KEY).filter((s) => s && String(s.id) !== idStr)
@@ -446,30 +451,9 @@ export async function renderDepouillementView(container) {
     }
   }
 
-  async function deleteMultipleSeances(idsArray) {
-    const uniqueIds = Array.from(new Set(idsArray.map((x) => String(x))));
-    const idSet = new Set(uniqueIds);
-    uniqueIds.forEach((idStr) => {
-      markIdDeleted(idStr);
-      selectedForDeleteIds.delete(idStr);
-    });
-    writeLocalList(
-      STORAGE_SEANCES_KEY,
-      readLocalList(STORAGE_SEANCES_KEY).filter((s) => s && !idSet.has(String(s.id)))
-    );
-    if (bridge) {
-      for (const idStr of uniqueIds) {
-        try {
-          await bridge.deleteDocument(colSeances, idStr);
-        } catch (_) {}
-      }
-    }
-  }
-
   async function archiveSeance(seance) {
     const idStr = String(seance.id);
     markIdDeleted(idStr);
-    selectedForDeleteIds.delete(idStr);
     const summary = computeSeanceSummary(seance);
     const archivedItem = {
       id: `arch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -571,7 +555,7 @@ export async function renderDepouillementView(container) {
         <div class="kpi-grid">
           <div class="kpi-card"><div class="kpi-label">Entités</div><div class="kpi-value">${summary ? summary.entitesCalculees.length : 0}</div></div>
           <div class="kpi-card"><div class="kpi-label">Total Soldes Entités</div><div class="kpi-value" style="font-size:0.92rem;">${summary ? formatFc(summary.totalSoldesEntitesFc) : '0 FC'}<br>${summary ? formatUsd(summary.totalSoldesEntitesUsd) : '0,00 $'}</div></div>
-          <div class="kpi-card"><div class="kpi-label">Décaissement</div><div class="kpi-value" style="font-size:0.92rem;color:#b45309;">${summary ? formatFc(summary.totalDecaissementFc) : '0 FC'}<br>${summary ? formatUsd(summary.totalDecaissementUsd) : '0,00 $'}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Transport + Dép. Gén.</div><div class="kpi-value" style="font-size:0.92rem;color:#b45309;">${summary ? formatFc(summary.totalDecaissementFc) : '0 FC'}<br>${summary ? formatUsd(summary.totalDecaissementUsd) : '0,00 $'}</div></div>
           <div class="kpi-card"><div class="kpi-label">Solde Banque</div><div class="kpi-value" style="font-size:0.92rem;color:#0a6e2c;">${summary ? formatFc(summary.soldeBanqueFc) : '0 FC'}<br>${summary ? formatUsd(summary.soldeBanqueUsd) : '0,00 $'}</div></div>
         </div>
         <div class="tabs-bar" role="tablist">
@@ -624,7 +608,10 @@ export async function renderDepouillementView(container) {
       </div>
       <div class="card">
         <h3>Séances (${seances.length})</h3>
-        ${seances.map((s) => `
+        ${
+          seances
+            .map(
+              (s) => `
           <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;">
             <div><strong>${escapeHtml(s.mois || '')} ${escapeHtml(s.annee || '')}</strong> — ${escapeHtml(s.phase || '')} (${escapeHtml(s.responsable || '—')})</div>
             <div style="display:flex;gap:4px;">
@@ -633,9 +620,14 @@ export async function renderDepouillementView(container) {
               <button type="button" class="btn-icon btn-del-s" data-id="${escapeHtml(s.id)}">🗑️</button>
             </div>
           </div>
-        `).join('') || '<p>Aucune séance.</p>'}
+        `
+            )
+            .join('') || '<p>Aucune séance.</p>'
+        }
       </div>
-      ${activeSeance ? `
+      ${
+        activeSeance
+          ? `
         <div class="card">
           <h3>Ajouter une entité à ${escapeHtml(activeSeance.mois || '')} ${escapeHtml(activeSeance.annee || '')}</h3>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
@@ -643,14 +635,20 @@ export async function renderDepouillementView(container) {
             <input id="new-ent-nom" type="text" placeholder="Nom de l'entité" />
             <button type="button" id="btn-confirm-add-entite" class="btn-secondary">➕ Ajouter</button>
           </div>
-          ${(activeSeance.entites || []).map((e) => `
+          ${(activeSeance.entites || [])
+            .map(
+              (e) => `
             <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;">
               <span><strong>${escapeHtml(e.typeEntite || '')} — ${escapeHtml(e.nomEntite || '')}</strong></span>
               <button type="button" class="btn-primary btn-open-entite" data-id="${escapeHtml(e.id)}" style="padding:4px 8px;font-size:0.75rem;">✍️ Saisir</button>
             </div>
-          `).join('')}
+          `
+            )
+            .join('')}
         </div>
-      ` : ''}
+      `
+          : ''
+      }
     `;
 
     host.querySelector('#form-new-seance')?.addEventListener('submit', async (e) => {
@@ -672,22 +670,29 @@ export async function renderDepouillementView(container) {
       await render();
     });
 
-    host.querySelectorAll('.btn-sel-s').forEach((b) => b.addEventListener('click', async () => {
-      selectedSeanceId = String(b.dataset.id);
-      await render();
-    }));
-    host.querySelectorAll('.btn-edit-s').forEach((b) => b.addEventListener('click', async () => {
-      editingSeanceId = String(b.dataset.id);
-      await render();
-    }));
-    host.querySelectorAll('.btn-del-s').forEach((b) => b.addEventListener('click', async () => {
-      if (!window.confirm('Supprimer cette séance ?')) return;
-      await deleteSeance(b.dataset.id);
-      await render();
-    }));
+    host.querySelectorAll('.btn-sel-s').forEach((b) =>
+      b.addEventListener('click', async () => {
+        selectedSeanceId = String(b.dataset.id);
+        await render();
+      })
+    );
+    host.querySelectorAll('.btn-edit-s').forEach((b) =>
+      b.addEventListener('click', async () => {
+        editingSeanceId = String(b.dataset.id);
+        await render();
+      })
+    );
+    host.querySelectorAll('.btn-del-s').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!window.confirm('Supprimer cette séance ?')) return;
+        await deleteSeance(b.dataset.id);
+        await render();
+      })
+    );
 
     host.querySelector('#btn-confirm-add-entite')?.addEventListener('click', async () => {
-      const latest = getLocalSeances().find((s) => String(s.id) === String(activeSeance?.id)) || activeSeance;
+      const latest =
+        getLocalSeances().find((s) => String(s.id) === String(activeSeance?.id)) || activeSeance;
       if (!latest) return;
       const nom = (host.querySelector('#new-ent-nom')?.value || '').trim();
       if (!nom) return notifyUser("Indiquez le nom de l'entité.", 'error');
@@ -699,11 +704,13 @@ export async function renderDepouillementView(container) {
       await render();
     });
 
-    host.querySelectorAll('.btn-open-entite').forEach((b) => b.addEventListener('click', async () => {
-      selectedEntiteId = String(b.dataset.id);
-      activeTab = 'saisie';
-      await render();
-    }));
+    host.querySelectorAll('.btn-open-entite').forEach((b) =>
+      b.addEventListener('click', async () => {
+        selectedEntiteId = String(b.dataset.id);
+        activeTab = 'saisie';
+        await render();
+      })
+    );
   }
 
   async function renderSaisieEntiteTab(host, activeSeance) {
@@ -713,20 +720,68 @@ export async function renderDepouillementView(container) {
     }
 
     const currentEntite =
-      activeSeance.entites.find((e) => String(e.id) === String(selectedEntiteId)) || activeSeance.entites[0];
+      activeSeance.entites.find((e) => String(e.id) === String(selectedEntiteId)) ||
+      activeSeance.entites[0];
     selectedEntiteId = String(currentEntite.id);
     const resume = computeEntiteSummary(currentEntite);
-    const currentRubList = sortByCandidateAlpha(
-      currentEntite.nominatifsParRubrique?.[activeRubriqueNom] || []
+    const currentCatList = sortByCandidateAlpha(
+      currentEntite.nominatifsParRubrique?.[activeCategorieNom] || []
     );
 
     host.innerHTML = `
       <div class="card">
-        <h3>5. Candidats / Donateurs Nominatifs (Ordre alphabétique A → Z)</h3>
+        <h3>Entité active</h3>
+        <select id="sel-entite-saisie" style="margin-bottom:10px;">
+          ${activeSeance.entites
+            .map(
+              (e) =>
+                `<option value="${escapeHtml(e.id)}" ${String(e.id) === String(currentEntite.id) ? 'selected' : ''}>${escapeHtml(e.typeEntite || '')} — ${escapeHtml(e.nomEntite || '')}</option>`
+            )
+            .join('')}
+        </select>
+
+        <form id="form-bases-entite" class="form-stack">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+            <label>1. Nombre d'enveloppes
+              <input id="ent-enveloppes" type="number" min="0" value="${escapeHtml(currentEntite.enveloppes || 0)}" />
+            </label>
+            <label>2. Construction (FC)
+              <input id="ent-constr-fc" type="number" min="0" step="0.01" value="${escapeHtml(currentEntite.constructionFc || 0)}" />
+            </label>
+            <label>2. Construction ($)
+              <input id="ent-constr-usd" type="number" min="0" step="0.01" value="${escapeHtml(currentEntite.constructionUsd || 0)}" />
+            </label>
+            <label>3. Offrandes normales (FC)
+              <input id="ent-norm-fc" type="number" min="0" step="0.01" value="${escapeHtml(currentEntite.normalesFc || 0)}" />
+            </label>
+            <label>3. Offrandes normales ($)
+              <input id="ent-norm-usd" type="number" min="0" step="0.01" value="${escapeHtml(currentEntite.normalesUsd || 0)}" />
+            </label>
+            <label>7. Transport (FC)
+              <input id="ent-trans-fc" type="number" min="0" step="0.01" value="${escapeHtml(currentEntite.transportFc || 0)}" />
+            </label>
+            <label>7. Transport ($)
+              <input id="ent-trans-usd" type="number" min="0" step="0.01" value="${escapeHtml(currentEntite.transportUsd || 0)}" />
+            </label>
+          </div>
+          <button type="submit" class="btn-primary">💾 Enregistrer bases & transport</button>
+        </form>
+
+        <div style="margin-top:10px;padding:10px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;font-size:0.82rem;line-height:1.6;">
+          4. <strong>Sous-total (Construction + Normales) :</strong> ${formatFc(resume.sousTotalCnFc)} • ${formatUsd(resume.sousTotalCnUsd)}<br>
+          5. <strong>Sous-total des catégories d'offrandes :</strong> ${formatFc(resume.sousTotalCategoriesFc)} • ${formatUsd(resume.sousTotalCategoriesUsd)}<br>
+          6. <strong>Total de toutes les offrandes :</strong> ${formatFc(resume.totalToutesOffrandesFc)} • ${formatUsd(resume.totalToutesOffrandesUsd)}<br>
+          8. <strong>Solde (Total des offrandes - Transport) :</strong> <strong style="color:#0a6e2c;">${formatFc(resume.soldeFc)} • ${formatUsd(resume.soldeUsd)}</strong>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>5. Catégories d'offrandes (Tri alphabétique A → Z)</h3>
         <div class="tabs-bar" style="flex-wrap:wrap;gap:6px;margin-bottom:10px;">
-          ${RUBRIQUES_NOMINATIVES.map((rub) => `
-            <button type="button" class="tab-btn ${rub === activeRubriqueNom ? 'active' : ''}" data-rub="${escapeHtml(rub)}" style="font-size:0.75rem;padding:6px 10px;">${escapeHtml(rub)}</button>
-          `).join('')}
+          ${CATEGORIES_OFFRANDES.map(
+            (cat) =>
+              `<button type="button" class="tab-btn ${cat === activeCategorieNom ? 'active' : ''}" data-cat="${escapeHtml(cat)}" style="font-size:0.75rem;padding:6px 10px;">${escapeHtml(cat)}</button>`
+          ).join('')}
         </div>
         <form id="form-add-nominatif" class="form-stack" style="margin-bottom:10px;">
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
@@ -734,31 +789,64 @@ export async function renderDepouillementView(container) {
             <input id="nom-montant" type="number" min="0.01" step="0.01" required placeholder="Montant" />
             <select id="nom-devise"><option value="FC">FC</option><option value="USD">USD</option></select>
           </div>
-          <button type="submit" class="btn-primary">➕ Ajouter (trié A → Z)</button>
+          <button type="submit" class="btn-primary">➕ Ajouter dans ${escapeHtml(activeCategorieNom)} (A → Z)</button>
         </form>
         <div class="table-responsive">
           <table>
             <thead><tr><th>Candidat / Donateur</th><th>Montant</th><th>Action</th></tr></thead>
             <tbody>
-              ${currentRubList.length === 0
-                ? `<tr><td colspan="3" style="text-align:center;">Aucun enregistrement.</td></tr>`
-                : currentRubList.map((item, idx) => `
+              ${
+                currentCatList.length === 0
+                  ? `<tr><td colspan="3" style="text-align:center;">Aucun enregistrement.</td></tr>`
+                  : currentCatList
+                      .map(
+                        (item, idx) => `
                   <tr>
                     <td><strong>${escapeHtml(item.donateur || '')}</strong></td>
                     <td>${item.devise === 'USD' ? formatUsd(item.montant) : formatFc(item.montant)}</td>
                     <td><button type="button" class="btn-icon btn-del-nom" data-idx="${idx}">🗑️</button></td>
                   </tr>
-                `).join('')}
+                `
+                      )
+                      .join('')
+              }
             </tbody>
           </table>
         </div>
       </div>
     `;
 
-    host.querySelectorAll('[data-rub]').forEach((b) => b.addEventListener('click', async () => {
-      activeRubriqueNom = b.dataset.rub;
+    host.querySelector('#sel-entite-saisie')?.addEventListener('change', async (e) => {
+      selectedEntiteId = String(e.target.value);
       await render();
-    }));
+    });
+
+    host.querySelector('#form-bases-entite')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const updatedEntites = activeSeance.entites.map((ent) => {
+        if (String(ent.id) !== String(currentEntite.id)) return ent;
+        return {
+          ...ent,
+          enveloppes: Math.max(0, Number(host.querySelector('#ent-enveloppes')?.value) || 0),
+          constructionFc: Math.max(0, Number(host.querySelector('#ent-constr-fc')?.value) || 0),
+          constructionUsd: Math.max(0, Number(host.querySelector('#ent-constr-usd')?.value) || 0),
+          normalesFc: Math.max(0, Number(host.querySelector('#ent-norm-fc')?.value) || 0),
+          normalesUsd: Math.max(0, Number(host.querySelector('#ent-norm-usd')?.value) || 0),
+          transportFc: Math.max(0, Number(host.querySelector('#ent-trans-fc')?.value) || 0),
+          transportUsd: Math.max(0, Number(host.querySelector('#ent-trans-usd')?.value) || 0)
+        };
+      });
+      await persistSeance({ ...activeSeance, entites: updatedEntites });
+      notifyUser('Bases et transport enregistrés.', 'success');
+      await render();
+    });
+
+    host.querySelectorAll('[data-cat]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        activeCategorieNom = b.dataset.cat;
+        await render();
+      })
+    );
 
     host.querySelector('#form-add-nominatif')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -770,32 +858,37 @@ export async function renderDepouillementView(container) {
       const updatedEntites = activeSeance.entites.map((ent) => {
         if (String(ent.id) !== String(currentEntite.id)) return ent;
         const mapRub = { ...(ent.nominatifsParRubrique || {}) };
-        const nextList = sortByCandidateAlpha([
-          ...(Array.isArray(mapRub[activeRubriqueNom]) ? mapRub[activeRubriqueNom] : []),
-          { id: `nom_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, donateur, montant, devise }
+        mapRub[activeCategorieNom] = sortByCandidateAlpha([
+          ...(Array.isArray(mapRub[activeCategorieNom]) ? mapRub[activeCategorieNom] : []),
+          {
+            id: `nom_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            donateur,
+            montant,
+            devise
+          }
         ]);
-        mapRub[activeRubriqueNom] = nextList;
         return { ...ent, nominatifsParRubrique: mapRub };
       });
-
       await persistSeance({ ...activeSeance, entites: updatedEntites });
-      notifyUser('Candidat enregistré et classé par ordre alphabétique.', 'success');
+      notifyUser('Enregistrement ajouté et trié A → Z.', 'success');
       await render();
     });
 
-    host.querySelectorAll('.btn-del-nom').forEach((b) => b.addEventListener('click', async () => {
-      const idx = Number(b.dataset.idx);
-      const updatedEntites = activeSeance.entites.map((ent) => {
-        if (String(ent.id) !== String(currentEntite.id)) return ent;
-        const mapRub = { ...(ent.nominatifsParRubrique || {}) };
-        const sorted = sortByCandidateAlpha(mapRub[activeRubriqueNom] || []);
-        sorted.splice(idx, 1);
-        mapRub[activeRubriqueNom] = sorted;
-        return { ...ent, nominatifsParRubrique: mapRub };
-      });
-      await persistSeance({ ...activeSeance, entites: updatedEntites });
-      await render();
-    }));
+    host.querySelectorAll('.btn-del-nom').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const idx = Number(b.dataset.idx);
+        const updatedEntites = activeSeance.entites.map((ent) => {
+          if (String(ent.id) !== String(currentEntite.id)) return ent;
+          const mapRub = { ...(ent.nominatifsParRubrique || {}) };
+          const sorted = sortByCandidateAlpha(mapRub[activeCategorieNom] || []);
+          sorted.splice(idx, 1);
+          mapRub[activeCategorieNom] = sorted;
+          return { ...ent, nominatifsParRubrique: mapRub };
+        });
+        await persistSeance({ ...activeSeance, entites: updatedEntites });
+        await render();
+      })
+    );
   }
 
   async function renderDepensesGeneralesTab(host, activeSeance) {
@@ -812,7 +905,12 @@ export async function renderDepouillementView(container) {
           </div>
           <button type="submit" class="btn-primary">➕ Ajouter</button>
         </form>
-        ${depenses.map((d) => `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0;"><strong>${escapeHtml(d.motif)}</strong> : ${d.devise === 'USD' ? formatUsd(d.montant) : formatFc(d.montant)}</div>`).join('')}
+        ${depenses
+          .map(
+            (d) =>
+              `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0;"><strong>${escapeHtml(d.motif)}</strong> : ${d.devise === 'USD' ? formatUsd(d.montant) : formatFc(d.montant)}</div>`
+          )
+          .join('')}
       </div>
     `;
     host.querySelector('#form-add-dep-gen')?.addEventListener('submit', async (e) => {
@@ -846,7 +944,9 @@ export async function renderDepouillementView(container) {
 
   async function renderDetailEntiteTab(host, province, activeSeance) {
     if (!activeSeance || !activeSeance.entites?.length) return;
-    const ent = activeSeance.entites.find((e) => String(e.id) === String(selectedEntiteId)) || activeSeance.entites[0];
+    const ent =
+      activeSeance.entites.find((e) => String(e.id) === String(selectedEntiteId)) ||
+      activeSeance.entites[0];
     const resume = computeEntiteSummary(ent);
     const detailHtml = buildEntiteFormDetailHtml(ent, resume, '');
     const reportTitle = `Rapport Détaillé — ${ent.typeEntite || ''} ${ent.nomEntite || ''}`;
