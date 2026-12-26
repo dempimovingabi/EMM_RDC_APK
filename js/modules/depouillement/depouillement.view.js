@@ -1,5 +1,5 @@
 // js/modules/depouillement/depouillement.view.js
-// Module Dépouillement des Offrandes — Ordre exact + Tri alphabétique A -> Z — EMM RD CONGO
+// Module Dépouillement des Offrandes — Ordre exact + Tri A -> Z + Catégories vides masquées au rapport — EMM RD CONGO
 
 import {
   openReportPrintPdf,
@@ -188,11 +188,9 @@ function computeEntiteSummary(entite) {
   const normFc = Math.max(0, Number(safeEnt.normalesFc) || 0);
   const normUsd = Math.max(0, Number(safeEnt.normalesUsd) || 0);
 
-  // 1. Sous-total : Offrandes construction + Offrandes normales
   const sousTotalCnFc = constrFc + normFc;
   const sousTotalCnUsd = constrUsd + normUsd;
 
-  // 2. Catégories d'offrandes (nominatives, triées A -> Z) + Sous-total des catégories
   const categoriesResume = {};
   let sousTotalCategoriesFc = 0;
   let sousTotalCategoriesUsd = 0;
@@ -214,15 +212,12 @@ function computeEntiteSummary(entite) {
     sousTotalCategoriesUsd += catUsd;
   });
 
-  // 3. Total de toutes les offrandes (Construction + Normales + Catégories)
   const totalToutesOffrandesFc = sousTotalCnFc + sousTotalCategoriesFc;
   const totalToutesOffrandesUsd = sousTotalCnUsd + sousTotalCategoriesUsd;
 
-  // 4. Dépense du transport
   const transportFc = Math.max(0, Number(safeEnt.transportFc) || 0);
   const transportUsd = Math.max(0, Number(safeEnt.transportUsd) || 0);
 
-  // 5. Solde = Total de toutes les offrandes - Transport
   const soldeFc = totalToutesOffrandesFc - transportFc;
   const soldeUsd = totalToutesOffrandesUsd - transportUsd;
 
@@ -298,34 +293,50 @@ function computeSeanceSummary(seance) {
 function buildEntiteFormDetailHtml(entite, resume, indexPrefix = '') {
   const titreEntite = `${indexPrefix}${entite.typeEntite || ''} — ${entite.nomEntite || ''}`;
 
-  const categoriesHtml = CATEGORIES_OFFRANDES.map((cat) => {
-    const info = resume.categoriesResume[cat] || { items: [], count: 0, fc: 0, usd: 0 };
-    const sortedItems = sortByCandidateAlpha(info.items);
-    const lines =
-      sortedItems.length === 0
-        ? `<div style="font-size:0.74rem;color:#64748b;padding-left:10px;">Aucun enregistrement</div>`
-        : sortedItems
-            .map(
-              (it) => `
-              <div style="font-size:0.76rem;color:#0f172a;padding-left:10px;">
-                • <strong>${escapeHtml(it.donateur || 'Candidat')}</strong> : <strong>${
-                it.devise === 'USD' ? formatUsd(it.montant) : formatFc(it.montant)
-              }</strong>
-              </div>
-            `
-            )
-            .join('');
+  const categoriesRenseignees = CATEGORIES_OFFRANDES.map((cat) => ({
+    cat,
+    info: resume.categoriesResume[cat] || { items: [], count: 0, fc: 0, usd: 0 }
+  })).filter(({ info }) => info.count > 0 || info.fc > 0 || info.usd > 0);
 
-    return `
-      <div style="margin:6px 0;padding:7px 9px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;color:#0f172a;">
-        <div style="font-size:0.78rem;"><strong>Catégorie : ${escapeHtml(cat)}</strong> (${info.count})</div>
-        ${lines}
-        <div style="font-size:0.75rem;margin-top:4px;color:#0f172a;">
-          Sous-total ${escapeHtml(cat)} : <strong>${formatFc(info.fc)}</strong> • <strong>${formatUsd(info.usd)}</strong>
+  const categoriesHtml = categoriesRenseignees
+    .map(({ cat, info }) => {
+      const sortedItems = sortByCandidateAlpha(info.items);
+      const lines = sortedItems
+        .map(
+          (it) => `
+          <div style="font-size:0.76rem;color:#0f172a;padding-left:10px;">
+            • <strong>${escapeHtml(it.donateur || 'Candidat')}</strong> : <strong>${
+            it.devise === 'USD' ? formatUsd(it.montant) : formatFc(it.montant)
+          }</strong>
+          </div>
+        `
+        )
+        .join('');
+
+      return `
+        <div style="margin:6px 0;padding:7px 9px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;color:#0f172a;">
+          <div style="font-size:0.78rem;"><strong>Catégorie : ${escapeHtml(cat)}</strong> (${info.count})</div>
+          ${lines}
+          <div style="font-size:0.75rem;margin-top:4px;color:#0f172a;">
+            Sous-total ${escapeHtml(cat)} : <strong>${formatFc(info.fc)}</strong> • <strong>${formatUsd(info.usd)}</strong>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const sectionCategoriesHtml =
+    categoriesRenseignees.length > 0
+      ? `
+      <div style="margin-top:8px;">
+        <strong style="font-size:0.8rem;color:#0f172a;">5. Catégories d'offrandes enregistrées (ordre alphabétique A → Z) :</strong>
+        ${categoriesHtml}
+        <div style="font-size:0.78rem;margin-top:6px;color:#0f172a;">
+          <strong>Sous-total des catégories d'offrandes :</strong> <strong>${formatFc(resume.sousTotalCategoriesFc)}</strong> • <strong>${formatUsd(resume.sousTotalCategoriesUsd)}</strong>
         </div>
       </div>
-    `;
-  }).join('');
+    `
+      : '';
 
   return `
     <div class="report-section" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;background:#ffffff;color:#0f172a;">
@@ -336,13 +347,7 @@ function buildEntiteFormDetailHtml(entite, resume, indexPrefix = '') {
         3. <strong>Offrandes normales :</strong> <strong>${formatFc(resume.normFc)}</strong> • <strong>${formatUsd(resume.normUsd)}</strong><br>
         4. <strong>Sous-total (Offrandes construction + Offrandes normales) :</strong> <strong>${formatFc(resume.sousTotalCnFc)}</strong> • <strong>${formatUsd(resume.sousTotalCnUsd)}</strong>
       </div>
-      <div style="margin-top:8px;">
-        <strong style="font-size:0.8rem;color:#0f172a;">5. Catégories d'offrandes (ordre alphabétique A → Z) :</strong>
-        ${categoriesHtml}
-        <div style="font-size:0.78rem;margin-top:6px;color:#0f172a;">
-          <strong>Sous-total des catégories d'offrandes :</strong> <strong>${formatFc(resume.sousTotalCategoriesFc)}</strong> • <strong>${formatUsd(resume.sousTotalCategoriesUsd)}</strong>
-        </div>
-      </div>
+      ${sectionCategoriesHtml}
       <div style="font-size:0.78rem;line-height:1.65;border-top:1px solid #cbd5e1;padding-top:8px;margin-top:8px;color:#0f172a;">
         6. <strong>Total de toutes les offrandes (Construction + Normales + Catégories) :</strong> <strong>${formatFc(resume.totalToutesOffrandesFc)}</strong> • <strong>${formatUsd(resume.totalToutesOffrandesUsd)}</strong><br>
         7. <strong>Dépense du transport :</strong> <strong style="color:#b45309;">${formatFc(resume.transportFc)}</strong> • <strong style="color:#b45309;">${formatUsd(resume.transportUsd)}</strong><br>
