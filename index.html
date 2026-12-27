@@ -2,91 +2,586 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-  <meta name="theme-color" content="#0a6e2c" />
-  <title>EMM RD CONGO — Église Messianique Mondiale</title>
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./css/main.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ÉGLISE MESSIANIQUE MONDIALE RD CONGO - Rapport Dépouillement 2026</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --text: #111;
+      --border: #000;
+      --orange: #c55a11;
+      --green: #00ff00;
+      --yellow: #ffff00;
+      --red: #c00000;
+      --blue: #000099;
+    }
+
+    * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      background: #fff;
+      padding: 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+      margin-bottom: 16px;
+    }
+
+    .toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button, select, input[type="date"] {
+      padding: 8px 12px;
+      border: 1px solid #999;
+      border-radius: 4px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .btn-primary { background: #000099; color: #fff; border-color: #000099; font-weight: bold; }
+    .btn-success { background: #1e7e34; color: #fff; border-color: #1e7e34; font-weight: bold; }
+    .btn-danger  { background: #c00000; color: #fff; border-color: #c00000; font-weight: bold; }
+    .btn-mode    { background: #e9ecef; color: #000; font-weight: bold; }
+    .btn-mode.active { background: #c55a11; color: #fff; border-color: #c55a11; }
+
+    #report-area {
+      background: #fff;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 16px;
+      border: 1px solid #ccc;
+    }
+
+    .doc-header {
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .doc-header h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: 0.5px;
+      color: #000;
+      text-transform: uppercase;
+    }
+
+    .doc-header .subtitle {
+      margin: 6px 0 0;
+      font-size: 16px;
+      font-weight: bold;
+    }
+
+    .month-banner {
+      background: var(--orange);
+      color: #fff;
+      text-align: center;
+      font-size: 26px;
+      font-weight: bold;
+      padding: 10px;
+      margin: 10px 0 18px;
+      text-transform: uppercase;
+    }
+
+    .entity-block {
+      margin-bottom: 24px;
+      page-break-inside: avoid;
+    }
+
+    .entity-top-bar {
+      background: var(--green);
+      color: #000;
+      border: 2px solid #000;
+      text-align: center;
+      font-weight: bold;
+      font-size: 18px;
+      padding: 6px;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      border: 1.5px solid #000;
+      padding: 5px 8px;
+      text-align: center;
+    }
+
+    td.left { text-align: left; }
+    td.num  { text-align: right; }
+
+    .yellow-bar { background: var(--yellow); color: #b00000; font-weight: bold; }
+    .yellow-total { background: var(--yellow); color: #000; font-weight: bold; }
+    .green-bar { background: var(--green); color: #000; font-weight: bold; }
+    .red-bar { background: var(--red); color: #fff; font-weight: bold; }
+    .blue-bar { background: var(--blue); color: #fff; font-weight: bold; font-size: 15px; }
+    .dark-cell { background: #333; color: #fff; }
+
+    td input {
+      width: 100%;
+      border: none;
+      background: transparent;
+      font-size: 13px;
+      font-weight: inherit;
+      color: inherit;
+      outline: none;
+      padding: 2px;
+    }
+
+    td input.center { text-align: center; }
+    td input.right { text-align: right; }
+
+    .mini-btn {
+      font-size: 11px;
+      padding: 2px 6px;
+      margin-left: 6px;
+      background: #fff;
+      color: #000;
+      border: 1px solid #000;
+      border-radius: 3px;
+    }
+
+    /* Mode Rapport Détaillé (Transport & Solde uniquement) */
+    .mode-detail .hide-in-detail { display: none !important; }
+
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar, .no-print { display: none !important; }
+      #report-area { border: none; max-width: 100%; padding: 0; }
+      .entity-block { page-break-inside: avoid; }
+      input { border: none !important; }
+    }
+  </style>
 </head>
 <body>
+
+  <div class="toolbar no-print">
+    <div class="toolbar-group">
+      <strong>Mode :</strong>
+      <button class="btn-mode active" id="btnModeComplet" onclick="setMode('complet')">Rapport complet</button>
+      <button class="btn-mode" id="btnModeDetail" onclick="setMode('detail')">Rapport détaillé (Transport &amp; Solde)</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button class="btn-success" onclick="exportWord()">Exporter Word (.doc)</button>
+      <button class="btn-primary" onclick="window.print()">Exporter PDF / Imprimer</button>
+      <button class="btn-danger" onclick="resetForm()">Vider le modèle</button>
+    </div>
+  </div>
+
+  <div id="report-area" class="mode-complet">
+    <div class="doc-header">
+      <h1>ÉGLISE MESSIANIQUE MONDIALE RD CONGO</h1>
+      <div class="subtitle">
+        RAPPORT DÉPOUILLEMENT 2026 :
+        <select id="moisSelect" onchange="updateHeaders()">
+          <option value="JANVIER">JANVIER</option>
+          <option value="FÉVRIER">FÉVRIER</option>
+          <option value="MARS">MARS</option>
+          <option value="AVRIL">AVRIL</option>
+          <option value="MAI">MAI</option>
+          <option value="JUIN">JUIN</option>
+          <option value="JUILLET">JUILLET</option>
+          <option value="AOÛT">AOÛT</option>
+          <option value="SEPTEMBRE">SEPTEMBRE</option>
+          <option value="OCTOBRE">OCTOBRE</option>
+          <option value="NOVEMBRE">NOVEMBRE</option>
+          <option value="DÉCEMBRE" selected>DÉCEMBRE</option>
+        </select>
+        <input type="text" id="dateJour" value="26/12" style="width:70px; text-align:center;" oninput="updateHeaders()" title="Jour/Mois" />
+      </div>
+    </div>
+
+    <div class="month-banner" id="monthBanner">DÉCEMBRE - 2026</div>
+
+    <div id="entities-container"></div>
+
+    <!-- BLOC RECAPITULATIF & DEPENSES (visible en Rapport complet) -->
+    <div class="entity-block hide-in-detail" id="summary-block">
+      <table>
+        <colgroup>
+          <col style="width:45%" />
+          <col style="width:35%" />
+          <col style="width:20%" />
+        </colgroup>
+        <tr class="blue-bar">
+          <td>TOTAL SOLDE</td>
+          <td id="grandTotalSoldeCDF">0</td>
+          <td id="grandTotalSoldeUSD">0</td>
+        </tr>
+      </table>
+
+      <table style="margin-top: 12px;" id="depenses-table">
+        <colgroup>
+          <col style="width:45%" />
+          <col style="width:35%" />
+          <col style="width:20%" />
+        </colgroup>
+        <tr class="green-bar">
+          <td colspan="3">
+            DEPENSES
+            <button type="button" class="mini-btn no-print" onclick="addDepenseRow()">+ Ajouter ligne</button>
+          </td>
+        </tr>
+        <tbody id="depenses-body"></tbody>
+        <tr class="red-bar">
+          <td>TOTAL</td>
+          <td id="totalDepCDF">0</td>
+          <td id="totalDepUSD">0</td>
+        </tr>
+        <tr class="blue-bar">
+          <td>SOLDE A TRANSFERER A LA BANQUE</td>
+          <td id="soldeBanqueCDF">0</td>
+          <td id="soldeBanqueUSD">0</td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
   <script>
-    (function () {
-      function showBootError(title, message, file, line, targetUrl) {
-        if (targetUrl && targetUrl.tagName === 'IMG') {
-          return;
+    const ENTITIES = [
+      { id: "biancky", name: "J.C BIANCKY", initRows: 7, soreiRows: 4 },
+      { id: "kelekele", name: "UNITÉ RELIGIEUSE DE KELE-KELE", initRows: 5, soreiRows: 4 },
+      { id: "kanyuka", name: "UNITÉ RELIGIEUSE DE KANYUKA", initRows: 4, soreiRows: 4 },
+      { id: "nganza", name: "UNITÉ RELIGIEUSE DE NGANZA", initRows: 4, soreiRows: 4 }
+    ];
+
+    const DEFAULT_DEPENSES = [
+      "LOYER KANYUKA",
+      "LOYER KELE KELE",
+      "LOYER JC BIANCKY",
+      "LOYER NGANZA",
+      "ADMINISTRATION",
+      "TRANSPORT+ RATION MISSIONNAIRE KANYUKA",
+      "Ration missionnaires JC BIANCKY",
+      "Élastique argent",
+      "Responsable Sylvain LUKOMBA"
+    ];
+
+    function num(val) {
+      const n = parseFloat(String(val || "").replace(/[^\d.-]/g, ""));
+      return isNaN(n) ? 0 : n;
+    }
+
+    function fmt(n) {
+      return Number(n || 0).toLocaleString("fr-FR");
+    }
+
+    function buildEntities() {
+      const container = document.getElementById("entities-container");
+      container.innerHTML = "";
+
+      ENTITIES.forEach(ent => {
+        const div = document.createElement("div");
+        div.className = "entity-block";
+        div.id = `entity-${ent.id}`;
+
+        let initRowsHtml = "";
+        for (let i = 0; i < ent.initRows; i++) {
+          initRowsHtml += `
+            <tr class="hide-in-detail">
+              <td class="left"><input type="text" placeholder="Nom..." /></td>
+              <td><input type="number" class="center init-cdf-${ent.id}" oninput="recalc()" /></td>
+              <td><input type="number" class="center init-usd-${ent.id}" oninput="recalc()" /></td>
+            </tr>`;
         }
-        var box = document.getElementById('emm-boot-error');
-        if (!box) {
-          box = document.createElement('div');
-          box.id = 'emm-boot-error';
-          box.style.cssText =
-            'position:fixed;inset:0;z-index:99999;background:#ffffff;color:#991b1b;padding:18px;font-family:monospace;font-size:12px;overflow:auto;word-break:break-all;white-space:pre-wrap;';
-          document.body.appendChild(box);
+
+        let soreiRowsHtml = "";
+        for (let i = 0; i < ent.soreiRows; i++) {
+          soreiRowsHtml += `
+            <tr class="hide-in-detail">
+              <td class="left"><input type="text" placeholder="Nom..." /></td>
+              <td><input type="number" class="center sorei-cdf-${ent.id}" oninput="recalc()" /></td>
+              <td><input type="number" class="center sorei-usd-${ent.id}" oninput="recalc()" /></td>
+            </tr>`;
         }
-        var url = targetUrl && targetUrl !== window ? (targetUrl.currentSrc || targetUrl.src || targetUrl.href || '') : '';
-        box.innerHTML +=
-          '<div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #fecaca;">' +
-          '<strong>' + title + '</strong>\n' +
-          'Message : ' + (message || 'Échec de chargement') + '\n' +
-          (url ? 'Ressource complète : ' + url + '\n' : '') +
-          (file ? 'Fichier : ' + file + ' (ligne ' + (line || '?') + ')\n' : '') +
-          '</div>';
+
+        div.innerHTML = `
+          <div class="entity-top-bar" id="topbar-${ent.id}">DÉCEMBRE 2026 - ${ent.name} 26/12</div>
+          <table>
+            <colgroup>
+              <col style="width:45%" />
+              <col style="width:35%" />
+              <col style="width:20%" />
+            </colgroup>
+            <tr class="yellow-bar hide-in-detail">
+              <td colspan="3">
+                <div id="subhead-${ent.id}">RAPPORT DEPOUILLEMENT MOIS DE DÉCEMBRE 2026</div>
+                <div style="color:#000; margin-top:2px;">${ent.name}</div>
+              </td>
+            </tr>
+            <tr class="hide-in-detail">
+              <td><strong>ENVELOPPES</strong></td>
+              <td class="green-bar"><input type="number" class="center" id="env-${ent.id}" placeholder="0" oninput="recalc()" /></td>
+              <td class="green-bar"><strong>$</strong></td>
+            </tr>
+            <tr class="hide-in-detail">
+              <td>OFFRANDES CONSTRUCTIONS</td>
+              <td><input type="number" class="center" id="const-${ent.id}" oninput="recalc()" /></td>
+              <td><input type="number" class="center" id="const-usd-${ent.id}" oninput="recalc()" /></td>
+            </tr>
+            <tr class="hide-in-detail">
+              <td>OFFRANDES NORMALES</td>
+              <td><input type="number" class="center" id="norm-${ent.id}" oninput="recalc()" /></td>
+              <td><input type="number" class="center" id="norm-usd-${ent.id}" oninput="recalc()" /></td>
+            </tr>
+            <tr class="yellow-total hide-in-detail">
+              <td>TOTALE</td>
+              <td id="tot1-cdf-${ent.id}">0</td>
+              <td id="tot1-usd-${ent.id}">0</td>
+            </tr>
+
+            <tr class="green-bar hide-in-detail">
+              <td colspan="3">
+                OFFRANDES INITIATIONS
+                <button type="button" class="mini-btn no-print" onclick="addRow('${ent.id}', 'init')">+ Ligne</button>
+              </td>
+            </tr>
+            <tbody id="init-body-${ent.id}" class="hide-in-detail">${initRowsHtml}</tbody>
+            <tr class="yellow-total hide-in-detail">
+              <td>TOTALE</td>
+              <td id="tot-init-cdf-${ent.id}">0</td>
+              <td id="tot-init-usd-${ent.id}">0</td>
+            </tr>
+
+            <tr class="green-bar hide-in-detail">
+              <td colspan="3">
+                OFFRANDES SOREI SAICHI
+                <button type="button" class="mini-btn no-print" onclick="addRow('${ent.id}', 'sorei')">+ Ligne</button>
+              </td>
+            </tr>
+            <tbody id="sorei-body-${ent.id}" class="hide-in-detail">${soreiRowsHtml}</tbody>
+            <tr class="yellow-total hide-in-detail">
+              <td>TOTALE</td>
+              <td id="tot-sorei-cdf-${ent.id}">0</td>
+              <td id="tot-sorei-usd-${ent.id}">0</td>
+            </tr>
+
+            <tr class="red-bar hide-in-detail">
+              <td>TOTAUX</td>
+              <td id="totaux-cdf-${ent.id}">0</td>
+              <td id="totaux-usd-${ent.id}">0</td>
+            </tr>
+            <tr class="green-bar">
+              <td>TRANSPORT</td>
+              <td><input type="number" class="center" id="transp-${ent.id}" value="0" oninput="recalc()" /></td>
+              <td class="dark-cell"></td>
+            </tr>
+            <tr class="red-bar">
+              <td>SOLDE</td>
+              <td id="solde-cdf-${ent.id}">0</td>
+              <td id="solde-usd-${ent.id}">0</td>
+            </tr>
+          </table>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function addRow(entId, type) {
+      const tbody = document.getElementById(`${type}-body-${entId}`);
+      const tr = document.createElement("tr");
+      tr.className = "hide-in-detail";
+      tr.innerHTML = `
+        <td class="left"><input type="text" placeholder="Nom..." /></td>
+        <td><input type="number" class="center ${type}-cdf-${entId}" oninput="recalc()" /></td>
+        <td><input type="number" class="center ${type}-usd-${entId}" oninput="recalc()" /></td>
+      `;
+      tbody.appendChild(tr);
+    }
+
+    function buildDepenses() {
+      const tbody = document.getElementById("depenses-body");
+      tbody.innerHTML = "";
+      DEFAULT_DEPENSES.forEach(label => addDepenseRow(label));
+    }
+
+    function addDepenseRow(label = "") {
+      const tbody = document.getElementById("depenses-body");
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td class="left"><input type="text" value="${label}" placeholder="Libellé dépense..." /></td>
+        <td><input type="number" class="center dep-cdf" oninput="recalc()" /></td>
+        <td><input type="number" class="center dep-usd" oninput="recalc()" /></td>
+      `;
+      tbody.appendChild(tr);
+    }
+
+    function updateHeaders() {
+      const mois = document.getElementById("moisSelect").value;
+      const jour = document.getElementById("dateJour").value || "";
+      document.getElementById("monthBanner").textContent = `${mois} - 2026`;
+
+      ENTITIES.forEach(ent => {
+        document.getElementById(`topbar-${ent.id}`).textContent = `${mois} 2026 - ${ent.name} ${jour}`;
+        document.getElementById(`subhead-${ent.id}`).textContent = `RAPPORT DEPOUILLEMENT MOIS DE ${mois} 2026`;
+      });
+    }
+
+    function recalc() {
+      let grandSoldeCDF = 0;
+      let grandSoldeUSD = 0;
+
+      ENTITIES.forEach(ent => {
+        const cCDF = num(document.getElementById(`const-${ent.id}`).value);
+        const cUSD = num(document.getElementById(`const-usd-${ent.id}`).value);
+        const nCDF = num(document.getElementById(`norm-${ent.id}`).value);
+        const nUSD = num(document.getElementById(`norm-usd-${ent.id}`).value);
+
+        const tot1CDF = cCDF + nCDF;
+        const tot1USD = cUSD + nUSD;
+        document.getElementById(`tot1-cdf-${ent.id}`).textContent = fmt(tot1CDF);
+        document.getElementById(`tot1-usd-${ent.id}`).textContent = fmt(tot1USD);
+
+        let initCDF = 0, initUSD = 0;
+        document.querySelectorAll(`.init-cdf-${ent.id}`).forEach(i => initCDF += num(i.value));
+        document.querySelectorAll(`.init-usd-${ent.id}`).forEach(i => initUSD += num(i.value));
+        document.getElementById(`tot-init-cdf-${ent.id}`).textContent = fmt(initCDF);
+        document.getElementById(`tot-init-usd-${ent.id}`).textContent = fmt(initUSD);
+
+        let soreiCDF = 0, soreiUSD = 0;
+        document.querySelectorAll(`.sorei-cdf-${ent.id}`).forEach(i => soreiCDF += num(i.value));
+        document.querySelectorAll(`.sorei-usd-${ent.id}`).forEach(i => soreiUSD += num(i.value));
+        document.getElementById(`tot-sorei-cdf-${ent.id}`).textContent = fmt(soreiCDF);
+        document.getElementById(`tot-sorei-usd-${ent.id}`).textContent = fmt(soreiUSD);
+
+        const totauxCDF = tot1CDF + initCDF + soreiCDF;
+        const totauxUSD = tot1USD + initUSD + soreiUSD;
+        document.getElementById(`totaux-cdf-${ent.id}`).textContent = fmt(totauxCDF);
+        document.getElementById(`totaux-usd-${ent.id}`).textContent = fmt(totauxUSD);
+
+        const transp = num(document.getElementById(`transp-${ent.id}`).value);
+        const soldeCDF = totauxCDF - transp;
+        const soldeUSD = totauxUSD;
+        document.getElementById(`solde-cdf-${ent.id}`).textContent = fmt(soldeCDF);
+        document.getElementById(`solde-usd-${ent.id}`).textContent = fmt(soldeUSD);
+
+        grandSoldeCDF += soldeCDF;
+        grandSoldeUSD += soldeUSD;
+      });
+
+      document.getElementById("grandTotalSoldeCDF").textContent = fmt(grandSoldeCDF);
+      document.getElementById("grandTotalSoldeUSD").textContent = fmt(grandSoldeUSD);
+
+      let depCDF = 0, depUSD = 0;
+      document.querySelectorAll(".dep-cdf").forEach(i => depCDF += num(i.value));
+      document.querySelectorAll(".dep-usd").forEach(i => depUSD += num(i.value));
+
+      document.getElementById("totalDepCDF").textContent = fmt(depCDF);
+      document.getElementById("totalDepUSD").textContent = fmt(depUSD);
+      document.getElementById("soldeBanqueCDF").textContent = fmt(grandSoldeCDF - depCDF);
+      document.getElementById("soldeBanqueUSD").textContent = fmt(grandSoldeUSD - depUSD);
+    }
+
+    function setMode(mode) {
+      const area = document.getElementById("report-area");
+      const btnC = document.getElementById("btnModeComplet");
+      const btnD = document.getElementById("btnModeDetail");
+
+      if (mode === "detail") {
+        area.classList.remove("mode-complet");
+        area.classList.add("mode-detail");
+        btnD.classList.add("active");
+        btnC.classList.remove("active");
+      } else {
+        area.classList.remove("mode-detail");
+        area.classList.add("mode-complet");
+        btnC.classList.add("active");
+        btnD.classList.remove("active");
+      }
+    }
+
+    function resetForm() {
+      if (confirm("Voulez-vous vider tous les montants du modèle vierge ?")) {
+        buildEntities();
+        buildDepenses();
+        updateHeaders();
+        recalc();
+      }
+    }
+
+    function exportWord() {
+      const mois = document.getElementById("moisSelect").value;
+      const isDetail = document.getElementById("report-area").classList.contains("mode-detail");
+
+      // Clone le contenu et remplace les champs <input>/<select> par du texte pur pour Word
+      const clone = document.getElementById("report-area").cloneNode(true);
+      clone.querySelectorAll(".no-print").forEach(el => el.remove());
+      if (isDetail) {
+        clone.querySelectorAll(".hide-in-detail").forEach(el => el.remove());
       }
 
-      window.addEventListener(
-        'error',
-        function (e) {
-          var target = e.target;
-          if (target && target.tagName === 'IMG') {
-            return;
-          }
-          showBootError(
-            'ERREUR SCRIPT / RESSOURCE',
-            e.message || 'Échec de chargement',
-            e.filename || '',
-            e.lineno || '?',
-            target
-          );
-        },
-        true
-      );
-
-      window.addEventListener('unhandledrejection', function (e) {
-        var r = e.reason;
-        showBootError('ERREUR ASYNCHRONE', r && r.message ? r.message : String(r || 'Erreur'), '', '', null);
+      const originalInputs = document.getElementById("report-area").querySelectorAll("input, select");
+      const clonedInputs = clone.querySelectorAll("input, select");
+      originalInputs.forEach((orig, idx) => {
+        if (!clonedInputs[idx]) return;
+        const span = document.createElement("span");
+        span.textContent = orig.value || "";
+        clonedInputs[idx].replaceWith(span);
       });
-    })();
+
+      const htmlDoc = `
+        <html xmlns:o='urn:schemas-microsoft-com:office:office'
+              xmlns:w='urn:schemas-microsoft-com:office:word'
+              xmlns='http://www.w3.org/TR/REC-html40'>
+        <head>
+          <meta charset="utf-8">
+          <title>Rapport Dépouillement ${mois} 2026</title>
+          <style>
+            body { font-family: Arial, sans-serif; font-size: 11pt; }
+            h1 { text-align: center; font-size: 16pt; margin: 0; }
+            .subtitle { text-align: center; font-weight: bold; margin: 6px 0; }
+            .month-banner { background:#c55a11; color:#fff; text-align:center; font-size:18pt; font-weight:bold; padding:8px; margin:10px 0; }
+            .entity-top-bar { background:#00ff00; color:#000; border:1px solid #000; text-align:center; font-weight:bold; padding:5px; margin-top:14px; }
+            table { width:100%; border-collapse:collapse; margin-bottom:10px; }
+            td, th { border:1px solid #000; padding:4px 6px; text-align:center; font-size:10pt; }
+            td.left { text-align:left; }
+            .yellow-bar { background:#ffff00; color:#b00000; font-weight:bold; }
+            .yellow-total { background:#ffff00; color:#000; font-weight:bold; }
+            .green-bar { background:#00ff00; color:#000; font-weight:bold; }
+            .red-bar { background:#c00000; color:#fff; font-weight:bold; }
+            .blue-bar { background:#000099; color:#fff; font-weight:bold; }
+            .dark-cell { background:#333; }
+          </style>
+        </head>
+        <body>${clone.innerHTML}</body>
+        </html>`;
+
+      const blob = new Blob(["\ufeff", htmlDoc], { type: "application/msword" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Rapport_${isDetail ? "Detaille" : "Complet"}_${mois}_2026.doc`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // Initialisation
+    buildEntities();
+    buildDepenses();
+    updateHeaders();
+    recalc();
   </script>
-
-  <div id="splash-screen" class="splash-screen">
-    <div class="splash-logo-wrap">
-      <img
-        src="./assets/icons/logo-emm.png"
-        alt="EMM RDC"
-        class="splash-logo"
-        onerror="this.style.display='none';document.getElementById('splash-fallback-emblem').style.display='flex';"
-      />
-      <div id="splash-fallback-emblem" class="splash-fallback-emblem" style="display:none;">EMM</div>
-    </div>
-    <h1 class="splash-title">ÉGLISE MESSIANIQUE MONDIALE</h1>
-    <p class="splash-subtitle">République Démocratique du Congo • EMM RDC</p>
-  </div>
-
-  <div id="offline-banner" class="offline-banner hidden">
-    Mode hors ligne actif — enregistrement local automatique (synchronisation dès le retour réseau).
-  </div>
-
-  <header id="app-header" class="app-header hidden"></header>
-
-  <main id="app-main" class="app-main">
-    <div id="container" class="app-container"></div>
-  </main>
-
-  <nav id="bottom-nav" class="bottom-nav hidden"></nav>
-
-  <div id="modal-root"></div>
-  <div id="toast-root" class="toast-container"></div>
-
-  <script type="module" src="./js/main.js"></script>
 </body>
 </html>
