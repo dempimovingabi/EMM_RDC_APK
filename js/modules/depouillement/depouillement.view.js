@@ -1,5 +1,5 @@
 // js/modules/depouillement/depouillement.view.js
-// Module Dépouillement des Offrandes — Ordre exact + Tri A -> Z + Catégories vides masquées au rapport — EMM RD CONGO
+// Module Dépouillement des Offrandes — Rapport Complet (modèle EMM) & Rapport Détaillé (Transport + Solde)
 
 import {
   openReportPrintPdf,
@@ -290,69 +290,141 @@ function computeSeanceSummary(seance) {
   };
 }
 
-function buildEntiteFormDetailHtml(entite, resume, indexPrefix = '') {
-  const titreEntite = `${indexPrefix}${entite.typeEntite || ''} — ${entite.nomEntite || ''}`;
+// Bloc complet d'une entité pour le RAPPORT COMPLET (PDF / Word), sans rubriques vides
+function buildEntiteCompletHtml(entite, resume, seance, indexPrefix = '') {
+  const titreEntite = `${indexPrefix}${entite.typeEntite ? `${entite.typeEntite} — ` : ''}${entite.nomEntite || ''}`.trim();
+  const moisAnnee = `${(seance?.mois || '').toUpperCase()} ${seance?.annee || ''}`.trim();
+  const dateLabel = seance?.date ? escapeHtml(seance.date) : '';
 
-  const categoriesRenseignees = CATEGORIES_OFFRANDES.map((cat) => ({
-    cat,
-    info: resume.categoriesResume[cat] || { items: [], count: 0, fc: 0, usd: 0 }
-  })).filter(({ info }) => info.count > 0 || info.fc > 0 || info.usd > 0);
+  const rows = [];
 
-  const categoriesHtml = categoriesRenseignees
-    .map(({ cat, info }) => {
-      const sortedItems = sortByCandidateAlpha(info.items);
-      const lines = sortedItems
-        .map(
-          (it) => `
-          <div style="font-size:0.76rem;color:#0f172a;padding-left:10px;">
-            • <strong>${escapeHtml(it.donateur || 'Candidat')}</strong> : <strong>${
-            it.devise === 'USD' ? formatUsd(it.montant) : formatFc(it.montant)
-          }</strong>
-          </div>
-        `
-        )
-        .join('');
+  if (resume.enveloppes > 0) {
+    rows.push(`<tr><td><strong>ENVELOPPES</strong></td><td style="text-align:right;" colspan="2"><strong>${formatNum(resume.enveloppes)}</strong></td></tr>`);
+  }
+  if (resume.constrFc > 0 || resume.constrUsd > 0) {
+    rows.push(`<tr><td>OFFRANDES CONSTRUCTIONS</td><td style="text-align:right;">${formatFc(resume.constrFc)}</td><td style="text-align:right;">${formatUsd(resume.constrUsd)}</td></tr>`);
+  }
+  if (resume.normFc > 0 || resume.normUsd > 0) {
+    rows.push(`<tr><td>OFFRANDES NORMALES</td><td style="text-align:right;">${formatFc(resume.normFc)}</td><td style="text-align:right;">${formatUsd(resume.normUsd)}</td></tr>`);
+  }
+  if (resume.sousTotalCnFc > 0 || resume.sousTotalCnUsd > 0) {
+    rows.push(`<tr style="background:#f1f5f9;"><td><strong>SOUS-TOTAL (CONSTRUCTIONS + NORMALES)</strong></td><td style="text-align:right;"><strong>${formatFc(resume.sousTotalCnFc)}</strong></td><td style="text-align:right;"><strong>${formatUsd(resume.sousTotalCnUsd)}</strong></td></tr>`);
+  }
 
-      return `
-        <div style="margin:6px 0;padding:7px 9px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;color:#0f172a;">
-          <div style="font-size:0.78rem;"><strong>Catégorie : ${escapeHtml(cat)}</strong> (${info.count})</div>
-          ${lines}
-          <div style="font-size:0.75rem;margin-top:4px;color:#0f172a;">
-            Sous-total ${escapeHtml(cat)} : <strong>${formatFc(info.fc)}</strong> • <strong>${formatUsd(info.usd)}</strong>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
+  CATEGORIES_OFFRANDES.forEach((cat) => {
+    const info = resume.categoriesResume[cat] || { items: [], count: 0, fc: 0, usd: 0 };
+    if (info.count === 0 && info.fc === 0 && info.usd === 0) return;
 
-  const sectionCategoriesHtml =
-    categoriesRenseignees.length > 0
+    rows.push(`<tr style="background:#f8fafc;"><td colspan="3"><strong>OFFRANDES ${escapeHtml(cat.toUpperCase())}</strong></td></tr>`);
+    sortByCandidateAlpha(info.items).forEach((it) => {
+      rows.push(`<tr><td style="padding-left:16px;">${escapeHtml(it.donateur || 'Candidat')}</td><td style="text-align:right;">${it.devise !== 'USD' ? formatFc(it.montant) : ''}</td><td style="text-align:right;">${it.devise === 'USD' ? formatUsd(it.montant) : ''}</td></tr>`);
+    });
+    rows.push(`<tr><td><em>TOTALE ${escapeHtml(cat.toUpperCase())}</em></td><td style="text-align:right;"><strong>${formatFc(info.fc)}</strong></td><td style="text-align:right;"><strong>${formatUsd(info.usd)}</strong></td></tr>`);
+  });
+
+  if (resume.sousTotalCategoriesFc > 0 || resume.sousTotalCategoriesUsd > 0) {
+    rows.push(`<tr style="background:#f1f5f9;"><td><strong>SOUS-TOTAL CATÉGORIES</strong></td><td style="text-align:right;"><strong>${formatFc(resume.sousTotalCategoriesFc)}</strong></td><td style="text-align:right;"><strong>${formatUsd(resume.sousTotalCategoriesUsd)}</strong></td></tr>`);
+  }
+
+  rows.push(`<tr style="background:#e2e8f0;"><td><strong>TOTAUX</strong></td><td style="text-align:right;"><strong>${formatFc(resume.totalToutesOffrandesFc)}</strong></td><td style="text-align:right;"><strong>${formatUsd(resume.totalToutesOffrandesUsd)}</strong></td></tr>`);
+
+  if (resume.transportFc > 0 || resume.transportUsd > 0) {
+    rows.push(`<tr><td><strong>TRANSPORT</strong></td><td style="text-align:right;color:#b45309;"><strong>${formatFc(resume.transportFc)}</strong></td><td style="text-align:right;color:#b45309;"><strong>${formatUsd(resume.transportUsd)}</strong></td></tr>`);
+  }
+
+  rows.push(`<tr style="background:#dcfce7;"><td><strong>SOLDE</strong></td><td style="text-align:right;color:#0a6e2c;"><strong>${formatFc(resume.soldeFc)}</strong></td><td style="text-align:right;color:#0a6e2c;"><strong>${formatUsd(resume.soldeUsd)}</strong></td></tr>`);
+
+  return `
+    <div class="report-section" style="border:1px solid #94a3b8;border-radius:6px;padding:10px;margin-bottom:14px;background:#ffffff;color:#0f172a;page-break-inside:avoid;">
+      <div style="font-size:0.78rem;color:#475569;margin-bottom:4px;">${escapeHtml(moisAnnee)}${dateLabel ? ` — ${dateLabel}` : ''}</div>
+      <div style="font-size:0.95rem;font-weight:700;color:#0a6e2c;margin-bottom:6px;">${escapeHtml(titreEntite)}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+        <thead>
+          <tr style="background:#0f172a;color:#ffffff;">
+            <th style="text-align:left;padding:5px 7px;">Rubrique / Donateur</th>
+            <th style="text-align:right;padding:5px 7px;">FC</th>
+            <th style="text-align:right;padding:5px 7px;">USD ($)</th>
+          </tr>
+        </thead>
+        <tbody>${rows.join('')}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+// Bloc final du RAPPORT COMPLET : Total Dépenses (uniquement remplies) + Solde à transférer à la banque
+function buildClotureBanqueHtml(seance, summary) {
+  const depenses = Array.isArray(seance?.depensesGenerales) ? seance.depensesGenerales : [];
+  const depRows = depenses
+    .filter((d) => (Number(d?.montant) || 0) > 0)
+    .map(
+      (d) => `
+      <tr>
+        <td>${escapeHtml(d.motif || 'Dépense')}</td>
+        <td style="text-align:right;">${d.devise !== 'USD' ? formatFc(d.montant) : ''}</td>
+        <td style="text-align:right;">${d.devise === 'USD' ? formatUsd(d.montant) : ''}</td>
+      </tr>
+    `
+    );
+
+  const depSection =
+    depRows.length > 0
       ? `
-      <div style="margin-top:8px;">
-        <strong style="font-size:0.8rem;color:#0f172a;">5. Catégories d'offrandes enregistrées (ordre alphabétique A → Z) :</strong>
-        ${categoriesHtml}
-        <div style="font-size:0.78rem;margin-top:6px;color:#0f172a;">
-          <strong>Sous-total des catégories d'offrandes :</strong> <strong>${formatFc(resume.sousTotalCategoriesFc)}</strong> • <strong>${formatUsd(resume.sousTotalCategoriesUsd)}</strong>
-        </div>
+      <div class="report-section" style="border:1px solid #94a3b8;border-radius:6px;padding:10px;margin-top:14px;background:#ffffff;color:#0f172a;">
+        <div style="font-size:0.92rem;font-weight:700;margin-bottom:6px;">TOTAL DÉPENSES</div>
+        <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+          <tbody>
+            ${depRows.join('')}
+            <tr style="background:#f1f5f9;">
+              <td><strong>TOTAL</strong></td>
+              <td style="text-align:right;"><strong>${formatFc(summary.totalDepGenFc)}</strong></td>
+              <td style="text-align:right;"><strong>${formatUsd(summary.totalDepGenUsd)}</strong></td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     `
       : '';
 
   return `
-    <div class="report-section" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;background:#ffffff;color:#0f172a;">
-      <strong style="font-size:0.9rem;color:#0a6e2c;">${escapeHtml(titreEntite)}</strong>
-      <div style="font-size:0.78rem;margin-top:6px;line-height:1.65;color:#0f172a;">
-        1. <strong>Nombre d'enveloppes :</strong> <strong>${formatNum(resume.enveloppes)}</strong><br>
-        2. <strong>Offrandes construction :</strong> <strong>${formatFc(resume.constrFc)}</strong> • <strong>${formatUsd(resume.constrUsd)}</strong><br>
-        3. <strong>Offrandes normales :</strong> <strong>${formatFc(resume.normFc)}</strong> • <strong>${formatUsd(resume.normUsd)}</strong><br>
-        4. <strong>Sous-total (Offrandes construction + Offrandes normales) :</strong> <strong>${formatFc(resume.sousTotalCnFc)}</strong> • <strong>${formatUsd(resume.sousTotalCnUsd)}</strong>
-      </div>
-      ${sectionCategoriesHtml}
-      <div style="font-size:0.78rem;line-height:1.65;border-top:1px solid #cbd5e1;padding-top:8px;margin-top:8px;color:#0f172a;">
-        6. <strong>Total de toutes les offrandes (Construction + Normales + Catégories) :</strong> <strong>${formatFc(resume.totalToutesOffrandesFc)}</strong> • <strong>${formatUsd(resume.totalToutesOffrandesUsd)}</strong><br>
-        7. <strong>Dépense du transport :</strong> <strong style="color:#b45309;">${formatFc(resume.transportFc)}</strong> • <strong style="color:#b45309;">${formatUsd(resume.transportUsd)}</strong><br>
-        8. <strong>Solde (Total des offrandes - Transport) :</strong> <strong style="color:#0a6e2c;">${formatFc(resume.soldeFc)}</strong> • <strong style="color:#0a6e2c;">${formatUsd(resume.soldeUsd)}</strong>
-      </div>
+    ${depSection}
+    <div class="report-section" style="border:2px solid #0a6e2c;border-radius:6px;padding:10px;margin-top:12px;background:#f0fdf4;color:#0f172a;">
+      <table style="width:100%;border-collapse:collapse;font-size:0.86rem;">
+        <tr>
+          <td><strong>SOLDE À TRANSFÉRER À LA BANQUE</strong></td>
+          <td style="text-align:right;color:#0a6e2c;"><strong>${formatFc(summary.soldeBanqueFc)}</strong></td>
+          <td style="text-align:right;color:#0a6e2c;"><strong>${formatUsd(summary.soldeBanqueUsd)}</strong></td>
+        </tr>
+      </table>
+    </div>
+  `;
+}
+
+// RAPPORT DÉTAILLÉ (par entité) : uniquement Dépense transport puis Solde (sans rubriques vides)
+function buildEntiteDetailTransportSoldeHtml(entite, resume) {
+  const titre = `${entite.typeEntite ? `${entite.typeEntite} — ` : ''}${entite.nomEntite || ''}`.trim();
+  const hasTransport = resume.transportFc > 0 || resume.transportUsd > 0;
+  return `
+    <div class="report-section" style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;background:#ffffff;color:#0f172a;">
+      <div style="font-size:0.95rem;font-weight:700;color:#0a6e2c;margin-bottom:8px;">${escapeHtml(titre)}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:0.84rem;">
+        <tbody>
+          ${
+            hasTransport
+              ? `<tr>
+                  <td style="padding:6px 4px;"><strong>Dépense transport</strong></td>
+                  <td style="text-align:right;padding:6px 4px;color:#b45309;"><strong>${formatFc(resume.transportFc)}</strong></td>
+                  <td style="text-align:right;padding:6px 4px;color:#b45309;"><strong>${formatUsd(resume.transportUsd)}</strong></td>
+                </tr>`
+              : ''
+          }
+          <tr style="background:#dcfce7;">
+            <td style="padding:6px 4px;"><strong>Solde</strong></td>
+            <td style="text-align:right;padding:6px 4px;color:#0a6e2c;"><strong>${formatFc(resume.soldeFc)}</strong></td>
+            <td style="text-align:right;padding:6px 4px;color:#0a6e2c;"><strong>${formatUsd(resume.soldeUsd)}</strong></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   `;
 }
@@ -561,14 +633,14 @@ export async function renderDepouillementView(container) {
           <div class="kpi-card"><div class="kpi-label">Entités</div><div class="kpi-value">${summary ? summary.entitesCalculees.length : 0}</div></div>
           <div class="kpi-card"><div class="kpi-label">Total Soldes Entités</div><div class="kpi-value" style="font-size:0.92rem;">${summary ? formatFc(summary.totalSoldesEntitesFc) : '0 FC'}<br>${summary ? formatUsd(summary.totalSoldesEntitesUsd) : '0,00 $'}</div></div>
           <div class="kpi-card"><div class="kpi-label">Transport + Dép. Gén.</div><div class="kpi-value" style="font-size:0.92rem;color:#b45309;">${summary ? formatFc(summary.totalDecaissementFc) : '0 FC'}<br>${summary ? formatUsd(summary.totalDecaissementUsd) : '0,00 $'}</div></div>
-          <div class="kpi-card"><div class="kpi-label">Solde Banque</div><div class="kpi-value" style="font-size:0.92rem;color:#0a6e2c;">${summary ? formatFc(summary.soldeBanqueFc) : '0 FC'}<br>${summary ? formatUsd(summary.soldeBanqueUsd) : '0,00 $'}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Solde à transférer</div><div class="kpi-value" style="font-size:0.92rem;color:#0a6e2c;">${summary ? formatFc(summary.soldeBanqueFc) : '0 FC'}<br>${summary ? formatUsd(summary.soldeBanqueUsd) : '0,00 $'}</div></div>
         </div>
         <div class="tabs-bar" role="tablist">
           <button type="button" class="tab-btn ${activeTab === 'seance' ? 'active' : ''}" data-dtab="seance">📅 Séance & Entités</button>
           <button type="button" class="tab-btn ${activeTab === 'saisie' ? 'active' : ''}" data-dtab="saisie">✍️ Saisie par Entité</button>
           <button type="button" class="tab-btn ${activeTab === 'depenses' ? 'active' : ''}" data-dtab="depenses">💸 Dépenses Générales</button>
           <button type="button" class="tab-btn ${activeTab === 'rapport' ? 'active' : ''}" data-dtab="rapport">📄 Rapport Complet</button>
-          <button type="button" class="tab-btn ${activeTab === 'detail_entite' ? 'active' : ''}" data-dtab="detail_entite">📋 Détail Entité</button>
+          <button type="button" class="tab-btn ${activeTab === 'detail_entite' ? 'active' : ''}" data-dtab="detail_entite">📋 Rapport Détaillé</button>
         </div>
         <div id="dep-tab-host"></div>
       </section>
@@ -904,7 +976,7 @@ export async function renderDepouillementView(container) {
         <h3>Dépenses Générales (${depenses.length})</h3>
         <form id="form-add-dep-gen" class="form-stack" style="margin-bottom:10px;">
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
-            <input id="dep-gen-motif" type="text" required placeholder="Motif" />
+            <input id="dep-gen-motif" type="text" required placeholder="Motif (ex. Loyer, Administration...)" />
             <input id="dep-gen-montant" type="number" min="0.01" step="0.01" required placeholder="Montant" />
             <select id="dep-gen-devise"><option value="FC">FC</option><option value="USD">USD</option></select>
           </div>
@@ -937,14 +1009,33 @@ export async function renderDepouillementView(container) {
   async function renderRapportTab(host, province, activeSeance) {
     if (!activeSeance) return;
     const summary = computeSeanceSummary(activeSeance);
+    const moisLabel = `${(activeSeance.mois || '').toUpperCase()} ${activeSeance.annee || ''}`.trim();
+    const reportTitle = `ÉGLISE MESSIANIQUE MONDIALE RD CONGO — RAPPORT DÉPOUILLEMENT ${activeSeance.annee || ''} : ${moisLabel}`;
+
     const entitesBlocksHtml = summary.entitesCalculees
-      .map(({ entite, resume }, idx) => buildEntiteFormDetailHtml(entite, resume, `${idx + 1}. `))
+      .map(({ entite, resume }, idx) =>
+        buildEntiteCompletHtml(entite, resume, activeSeance, `${idx + 1}. `)
+      )
       .join('');
-    const reportTitle = `Rapport Global — ${activeSeance.mois || ''} ${activeSeance.annee || ''}`;
-    const printableHtml = `<h2>${escapeHtml(reportTitle)}</h2>${entitesBlocksHtml}`;
+
+    const clotureHtml = buildClotureBanqueHtml(activeSeance, summary);
+    const printableHtml = `
+      <div style="text-align:center;margin-bottom:14px;">
+        <div style="font-size:1.05rem;font-weight:700;">ÉGLISE MESSIANIQUE MONDIALE RD CONGO</div>
+        <div style="font-size:0.9rem;font-weight:700;color:#0a6e2c;">RAPPORT DÉPOUILLEMENT — ${escapeHtml(moisLabel)} (${escapeHtml(province)})</div>
+      </div>
+      ${entitesBlocksHtml}
+      ${clotureHtml}
+    `;
+
     saveModuleReportSnapshot('depouillement', { title: reportTitle, globalHtml: printableHtml });
-    host.innerHTML = `<div class="card">${renderReportActionButtons('global', printSize, printFont)}<div style="margin-top:10px;">${entitesBlocksHtml}</div></div>`;
-    bindReportActions(host, printableHtml, `rapport_global_${province}`, reportTitle, activeSeance);
+    host.innerHTML = `
+      <div class="card">
+        ${renderReportActionButtons('global', printSize, printFont)}
+        <div style="margin-top:12px;">${printableHtml}</div>
+      </div>
+    `;
+    bindReportActions(host, printableHtml, `rapport_complet_${province}`, reportTitle, activeSeance);
   }
 
   async function renderDetailEntiteTab(host, province, activeSeance) {
@@ -953,10 +1044,15 @@ export async function renderDepouillementView(container) {
       activeSeance.entites.find((e) => String(e.id) === String(selectedEntiteId)) ||
       activeSeance.entites[0];
     const resume = computeEntiteSummary(ent);
-    const detailHtml = buildEntiteFormDetailHtml(ent, resume, '');
-    const reportTitle = `Rapport Détaillé — ${ent.typeEntite || ''} ${ent.nomEntite || ''}`;
+    const detailHtml = buildEntiteDetailTransportSoldeHtml(ent, resume);
+    const reportTitle = `Rapport Détaillé — ${ent.typeEntite || ''} ${ent.nomEntite || ''}`.trim();
     saveModuleReportSnapshot('depouillement', { title: reportTitle, detailHtml });
-    host.innerHTML = `<div class="card">${renderReportActionButtons('detail', printSize, printFont)}<div style="margin-top:10px;">${detailHtml}</div></div>`;
+    host.innerHTML = `
+      <div class="card">
+        ${renderReportActionButtons('detail', printSize, printFont)}
+        <div style="margin-top:12px;">${detailHtml}</div>
+      </div>
+    `;
     bindReportActions(host, detailHtml, `rapport_detaille_${province}`, reportTitle, activeSeance);
   }
 
